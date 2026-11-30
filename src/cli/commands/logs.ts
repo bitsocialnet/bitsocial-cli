@@ -137,20 +137,21 @@ export default class Logs extends Command {
         return format === "jsonl" ? parseJsonlEntries(content) : parseLegacyEntries(content);
     }
 
-    _tailEntries(entries: ReadLogEntry[], tailValue: string): ReadLogEntry[] {
-        if (tailValue === "all") return entries;
+    /** The number of entries --tail asks for, or undefined for all of them. */
+    _parseTailCount(tailValue: string): number | undefined {
+        if (tailValue === "all") return undefined;
         const n = parseInt(tailValue, 10);
         if (isNaN(n) || n < 0) {
             this.error(`Invalid --tail value: "${tailValue}". Must be a non-negative integer or "all".`);
         }
-        if (n === 0) return [];
-        return entries.slice(-n);
+        return n;
     }
 
     async run() {
         const { flags } = await this.parse(Logs);
         const logPath = flags.logPath ?? defaults.PKC_LOG_PATH;
         const runFiles = await this._findLatestRunFiles(logPath);
+        const tailCount = this._parseTailCount(flags.tail);
 
         const since = flags.since ? this._parseTimestamp(flags.since).getTime() : undefined;
         const until = flags.until ? this._parseTimestamp(flags.until).getTime() : undefined;
@@ -176,40 +177,56 @@ export default class Logs extends Command {
             if (entries.length > 0) process.stdout.write(entries.map(format).join("\n") + "\n");
         };
 
-        // Read each file once, as bytes, so follow mode continues from exactly what was printed (issue #77). The daemon
-        // deletes a run's oldest files to stay within its limits, so one listed above may be gone by now: skip it.
-        const read = await Promise.all(
-            runFiles.map(async (file) => {
-                try {
-                    return { file, content: await fsPromise.readFile(file.path) };
-                } catch (error) {
-                    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-                    throw error;
+        // A run's files can add up to --logMaxTotalSize, so they are read newest first, each once and as bytes, and the
+        // reading stops once -n has its entries. Follow mode then continues from exactly what was read (issue #77). The
+        // daemon deletes a run's oldest files to stay within its limits, so one listed above may be gone by now: skip it.
+        const readBytes = async (file: DaemonLogFile) => {
+            try {
+                return await fsPromise.readFile(file.path);
+            } catch (error) {
+                if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+                throw error;
+            }
+        };
+        let newest: { file: DaemonLogFile; content: Buffer } | undefined;
+        // In follow mode the bytes after the newest file's last newline are an entry the daemon is still writing: they
+        // are kept back and printed with the rest of it. They are bytes, not text, as they can end inside a character.
+        let initialPending = Buffer.alloc(0);
+        const shown: ReadLogEntry[][] = [];
+        let shownCount = 0;
+        let anyFileRead = false;
+        // -n 0 prints nothing, so without -f no file is read, and with -f only the newest, for where to follow from
+        const filesToScan = tailCount === 0 && !flags.follow ? [] : [...runFiles].reverse();
+        for (const file of filesToScan) {
+            const content = await readBytes(file);
+            if (!content) continue;
+            anyFileRead = true;
+            let complete = content;
+            if (!newest) {
+                newest = { file, content };
+                if (flags.follow) {
+                    const lastNewline = content.lastIndexOf(0x0a);
+                    initialPending = content.subarray(lastNewline + 1);
+                    complete = content.subarray(0, lastNewline + 1);
                 }
-            })
-        );
-        const readFiles = read.filter((item): item is NonNullable<typeof item> => item !== undefined);
-        if (readFiles.length === 0) this.error(`No log files found in ${logPath}\nHave you started the daemon yet?`);
-        // In follow mode the text after the last file's last newline is an entry the daemon is still writing: it is
-        // kept back and printed with the rest of it
-        let initialPending = "";
-        const texts = readFiles.map(({ content }) => content.toString("utf-8"));
-        if (flags.follow) {
-            const last = texts[texts.length - 1];
-            const lastNewline = last.lastIndexOf("\n");
-            initialPending = last.slice(lastNewline + 1);
-            texts[texts.length - 1] = last.slice(0, lastNewline + 1);
+            }
+            if (tailCount === 0) break;
+            const entries = filter(this._parseEntries(complete.toString("utf-8"), file.format));
+            shown.unshift(entries);
+            shownCount += entries.length;
+            if (tailCount !== undefined && shownCount >= tailCount) break;
         }
-        const existing = readFiles.flatMap(({ file }, i) => this._parseEntries(texts[i], file.format));
-        print(this._tailEntries(filter(existing), flags.tail));
+        if (!anyFileRead && filesToScan.length > 0) this.error(`No log files found in ${logPath}\nHave you started the daemon yet?`);
+        const existing = shown.flat();
+        print(tailCount === undefined ? existing : tailCount === 0 ? [] : existing.slice(-tailCount));
 
         if (!flags.follow) return;
 
         // Follow mode. The daemon only appends to a file, then moves on to the next one (rotation, or a new run), so
         // each file is read from an offset to its end, then the next one from its start.
-        let current = readFiles[readFiles.length - 1].file;
-        let position = readFiles[readFiles.length - 1].content.length;
-        let pendingBuffer = initialPending;
+        let current = newest!.file;
+        let position = newest!.content.length;
+        let pendingBuffer: Buffer = initialPending;
         // Set when a later file shows up. The switch waits one more poll, so the daemon's last writes to this file,
         // which its stream flushes after opening the next one, are read first.
         let nextFileSeen: DaemonLogFile | undefined;
@@ -232,7 +249,7 @@ export default class Logs extends Command {
                 if (size < position) {
                     // Only an old daemon (text log, trimmed in place) or something other than the daemon shrinks a file
                     position = 0;
-                    pendingBuffer = "";
+                    pendingBuffer = Buffer.alloc(0);
                     process.stderr.write(`\n--- log file was truncated, following it from its start ---\n\n`);
                 }
                 const readChunks: Buffer[] = [];
@@ -244,14 +261,16 @@ export default class Logs extends Command {
                     if (bytesRead < readBuf.length) break;
                 }
                 if (readChunks.length === 0) return;
-                const combined = pendingBuffer + Buffer.concat(readChunks).toString("utf-8");
-                const lastNewline = combined.lastIndexOf("\n");
+                // Split at the last newline byte before decoding: a read can end inside a multi-byte character, and a
+                // newline byte is never part of one
+                const combined = Buffer.concat([pendingBuffer, ...readChunks]);
+                const lastNewline = combined.lastIndexOf(0x0a);
                 if (lastNewline === -1) {
                     pendingBuffer = combined;
                     return;
                 }
-                pendingBuffer = combined.slice(lastNewline + 1);
-                printChunk(combined.slice(0, lastNewline));
+                pendingBuffer = combined.subarray(lastNewline + 1);
+                printChunk(combined.subarray(0, lastNewline).toString("utf-8"));
             } catch {
                 // The file may have been deleted to stay within the daemon's log limits
             } finally {
@@ -265,11 +284,11 @@ export default class Logs extends Command {
         };
 
         const switchToNextFile = (next: DaemonLogFile) => {
-            if (pendingBuffer) printChunk(pendingBuffer);
+            if (pendingBuffer.length > 0) printChunk(pendingBuffer.toString("utf-8"));
             const newRun = next.stem !== current.stem;
             current = next;
             position = 0;
-            pendingBuffer = "";
+            pendingBuffer = Buffer.alloc(0);
             if (newRun) process.stderr.write(`\n--- switched to new log file: ${path.basename(next.path)} ---\n\n`);
         };
 

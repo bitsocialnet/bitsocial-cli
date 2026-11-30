@@ -79,6 +79,8 @@ const runFollowUntil = (
             stdio: ["pipe", "pipe", "pipe"],
             env: env ? { ...process.env, ...env } : undefined
         });
+        // Decode across chunks, so a character split between two chunks is not mangled here
+        proc.stdout.setEncoding("utf8");
 
         let stdout = "";
         let stderr = "";
@@ -102,8 +104,8 @@ const runFollowUntil = (
                 else kill();
             }
         };
-        proc.stdout.on("data", (data: Buffer) => {
-            stdout += data.toString();
+        proc.stdout.on("data", (data: string) => {
+            stdout += data;
             onChunk?.(stdout);
             maybeFinish();
         });
@@ -908,5 +910,136 @@ fsp.readFile = async (file, ...rest) => {
         });
         expect(result.stdout.split("SPLIT_ENTRY_MARKER").length - 1).toBe(1);
         expect(result.stdout.indexOf("SPLIT_ENTRY_MARKER")).toBeLessThan(result.stdout.indexOf("AFTER_MARKER"));
+    });
+
+    // A run's files can add up to --logMaxTotalSize (200 MB by default), so -n N must not read and parse all of them.
+    // The preload prints the path of each log file read on stderr.
+    describe("-n reads only the files it needs", () => {
+        const recordReads = `import fsp from "node:fs/promises";
+const readFile = fsp.readFile;
+fsp.readFile = async (file, ...rest) => {
+    if (String(file).endsWith(".jsonl")) process.stderr.write("READ_LOG_FILE " + String(file) + "\\n");
+    return readFile(file, ...rest);
+};`;
+        const env = { NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(recordReads)}` };
+        const stem = "bitsocial_cli_daemon_2026-07-06T00-00-00.000Z";
+        const writeParts = async (logDir: string) => {
+            for (const [part, suffix] of ["", ".1", ".2"].entries()) {
+                await fsPromise.writeFile(
+                    path.join(logDir, `${stem}${suffix}.jsonl`),
+                    [0, 1].map((i) => jsonlEntry(`2026-07-06T00:00:0${part * 2 + i}.000Z`, "t:ns", `PART${part}_ENTRY${i}_MARKER`)).join("\n") + "\n"
+                );
+            }
+        };
+        const readFiles = (stderr: string) =>
+            stderr
+                .split("\n")
+                .filter((line) => line.startsWith("READ_LOG_FILE "))
+                .map((line) => path.basename(line.slice("READ_LOG_FILE ".length)))
+                .sort();
+
+        it("-n 1 reads only the newest file", async () => {
+            const { logDir } = await createLogDir();
+            await writeParts(logDir);
+            const result = await runBitsocialLogs(["-n", "1"], logDir, env);
+            expect(result.stdout.trimEnd().split("\n")).toEqual(["[2026-07-06T00:00:05.000Z] [log] t:ns PART2_ENTRY1_MARKER"]);
+            expect(readFiles(result.stderr)).toEqual([`${stem}.2.jsonl`]);
+        });
+
+        it("-n 3 reads the newest two files and prints the last 3 entries in order", async () => {
+            const { logDir } = await createLogDir();
+            await writeParts(logDir);
+            const result = await runBitsocialLogs(["-n", "3"], logDir, env);
+            expect(result.stdout.trimEnd().split("\n").map((line) => line.split(" ").pop())).toEqual([
+                "PART1_ENTRY1_MARKER",
+                "PART2_ENTRY0_MARKER",
+                "PART2_ENTRY1_MARKER"
+            ]);
+            expect(readFiles(result.stderr)).toEqual([`${stem}.1.jsonl`, `${stem}.2.jsonl`]);
+        });
+
+        it("-n 3 --level error keeps reading older files until it has 3 matching entries", async () => {
+            const { logDir } = await createLogDir();
+            await writeParts(logDir);
+            await fsPromise.appendFile(path.join(logDir, `${stem}.jsonl`), jsonlEntry("2026-07-06T00:00:01.500Z", "t:ns", "OLD_ERROR_MARKER", { level: "error" }) + "\n");
+            const result = await runBitsocialLogs(["-n", "3", "--level", "error"], logDir, env);
+            expect(result.stdout).toContain("OLD_ERROR_MARKER");
+            expect(readFiles(result.stderr)).toHaveLength(3);
+        });
+
+        it("-n 0 reads no file, and -n 0 -f only the newest", async () => {
+            const { logDir } = await createLogDir();
+            await writeParts(logDir);
+            const once = await runBitsocialLogs(["-n", "0"], logDir, env);
+            expect(once.exitCode).toBe(0);
+            expect(once.stdout).toBe("");
+            expect(readFiles(once.stderr)).toEqual([]);
+            let appended = false;
+            const follow = await runFollowUntil(["-n", "0", "-f"], logDir, {
+                env,
+                onChunk: () => {},
+                doneWhen: (stdout, stderr) => {
+                    if (!appended && stderr.includes("READ_LOG_FILE")) {
+                        appended = true;
+                        void fsPromise.appendFile(path.join(logDir, `${stem}.2.jsonl`), jsonlEntry("2026-07-06T00:00:09.000Z", "t:ns", "FOLLOWED_MARKER") + "\n");
+                    }
+                    return stdout.includes("FOLLOWED_MARKER");
+                },
+                graceMs: 300
+            });
+            expect(follow.stdout.trimEnd()).toBe("[2026-07-06T00:00:09.000Z] [log] t:ns FOLLOWED_MARKER");
+            expect(readFiles(follow.stderr)).toEqual([`${stem}.2.jsonl`]);
+        });
+    });
+
+    // é is two bytes in UTF-8. The file ends between them, at the start and again between two later reads.
+    describe("-f does not mangle a character split across reads", () => {
+        const entryBytes = (marker: string, seconds: number) => Buffer.from(jsonlEntry(`2026-07-07T00:00:0${seconds}.000Z`, "t:ns", marker) + "\n");
+        const cutInsideE = (bytes: Buffer) => bytes.indexOf(Buffer.from("é")) + 1;
+
+        it("when the file ends inside the character as it starts", async () => {
+            const { logDir } = await createLogDir();
+            const file = path.join(logDir, "bitsocial_cli_daemon_2026-07-07T00-00-00.000Z.jsonl");
+            const split = entryBytes("SPLIT_é_MARKER", 1);
+            const cut = cutInsideE(split);
+            await fsPromise.writeFile(file, Buffer.concat([entryBytes("READY_MARKER", 0), split.subarray(0, cut)]));
+            let appended = false;
+            const result = await runFollowUntil(["-f"], logDir, {
+                onChunk: (stdout) => {
+                    if (appended || !stdout.includes("READY_MARKER")) return;
+                    appended = true;
+                    void fsPromise.appendFile(file, Buffer.concat([split.subarray(cut), entryBytes("AFTER_MARKER", 2)]));
+                },
+                doneWhen: (stdout) => stdout.includes("AFTER_MARKER"),
+                graceMs: 300
+            });
+            expect(result.stdout).toContain("SPLIT_é_MARKER");
+            expect(result.stdout).not.toContain("\uFFFD");
+        });
+
+        it("when one read ends inside the character and the next starts inside it", async () => {
+            const { logDir } = await createLogDir();
+            const file = path.join(logDir, "bitsocial_cli_daemon_2026-07-08T00-00-00.000Z.jsonl");
+            await fsPromise.writeFile(file, entryBytes("READY_MARKER", 0));
+            const split = entryBytes("SPLIT_é_MARKER", 1);
+            const cut = cutInsideE(split);
+            let appended = false;
+            const result = await runFollowUntil(["-f"], logDir, {
+                onChunk: (stdout) => {
+                    if (appended || !stdout.includes("READY_MARKER")) return;
+                    appended = true;
+                    void (async () => {
+                        await fsPromise.appendFile(file, split.subarray(0, cut));
+                        // Several polls (every 300 ms) read the first part on its own
+                        await new Promise((resolve) => setTimeout(resolve, 1000));
+                        await fsPromise.appendFile(file, Buffer.concat([split.subarray(cut), entryBytes("AFTER_MARKER", 2)]));
+                    })();
+                },
+                doneWhen: (stdout) => stdout.includes("AFTER_MARKER"),
+                graceMs: 300
+            });
+            expect(result.stdout).toContain("SPLIT_é_MARKER");
+            expect(result.stdout).not.toContain("\uFFFD");
+        });
     });
 });

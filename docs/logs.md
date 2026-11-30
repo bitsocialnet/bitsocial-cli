@@ -72,7 +72,7 @@ Each entry prints as `[time] [level] namespace [key=value, ...] msg`, with the t
 [2026-11-13T13:48:03.303Z] [error] pkc-js:comment [signature=h3L3L5aE…] _handleIncomingChallengeVerificationPubsubMessage: Challenge exchange with publication comment has failed to pass
 ```
 
-- It reads **every file of the newest run**, in order. To read an earlier run, open its files directly.
+- It reads **the files of the newest run**, in order. With `-n N` it reads them newest first and stops once it has N entries, so `-n 50` does not read a run's 200 MB; `-n 0 -f` reads only the newest file. To read an earlier run, open its files directly.
 - Output has **no color escapes unless `--color` is given**, also on a terminal, so it can go straight into `grep`. Escapes stored in old text files are stripped too.
 - `-n` counts entries, not lines: a multi-line entry counts once.
 - `--since` and `--until` are applied first, then `--stdout`/`--stderr` and `--level`, then `-n`.
