@@ -151,6 +151,15 @@ describe("computeKuboConfig when enabled", () => {
         expect(second.kubo.Addresses.Swarm).not.toContain(localWsSwarmAddress(4002));
     });
 
+    // Review on #294: `setup --autotls` is the documented way back, so it has to win over a value set by hand.
+    it("turns AutoTLS back on over the operator's own flip when asked to explicitly", () => {
+        const first = enable(serverProfileConfig(), reachability());
+        first.kubo.AutoTLS.Enabled = false;
+        const { kuboConfig } = planKuboConfig(first.kubo, first.input, true, { forceAutoTls: true });
+        expect(kuboConfig.AutoTLS.Enabled).toBe(true);
+        expect(planKuboConfig(first.kubo, { ...first.input, autoTls: false }, true, { forceAutoTls: true }).kuboConfig.AutoTLS.Enabled).toBe(false);
+    });
+
     it("removes a loopback filter the operator put back, since it would block the terminator", () => {
         const first = enable(serverProfileConfig(), reachability());
         first.kubo.Swarm.AddrFilters.push(LOOPBACK_ADDR_FILTER);

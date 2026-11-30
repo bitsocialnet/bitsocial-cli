@@ -178,7 +178,7 @@ All of it comes from one pure function, `computeKuboConfig` in `src/reachability
 | `Addresses.AppendAnnounce` | One entry per verified address | What peers and routers hand out |
 | `Swarm.AddrFilters` | Removes `/ip4/127.0.0.0/ipcidr/8` | The `server` profile adds it, and it rejects connections from a local terminator |
 | `Addresses.Swarm` | Adds `<listener>/tls/sni/*.libp2p.direct/ws` for every plain `/tcp` listener, unless you already wrote one | kubo does not add its AutoTLS listener next to ours, see [Two WSS addresses](#two-wss-addresses) |
-| `AutoTLS.Enabled` | `true`, or `false` after `--no-autotls` | A value you set by hand afterwards is kept by repairs and by `disable` |
+| `AutoTLS.Enabled` | `true`, or `false` after `--no-autotls` | A value you set by hand afterwards is kept by repairs, plain reruns and `disable`. `setup --autotls` turns it back on |
 
 Until something can terminate WSS, the loopback listener and the `AddrFilters` change are left out. With `--no-autotls` so is `AutoTLS.Enabled`, which then stays as it was.
 

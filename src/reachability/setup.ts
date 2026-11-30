@@ -353,11 +353,12 @@ async function issueCertificates(
 export async function applyKuboConfig(
     config: ReachabilityConfig,
     options: Pick<SetupOptions, "kuboRepoPath" | "dataPath">,
-    enabled: boolean
+    enabled: boolean,
+    planOptions: Parameters<typeof planKuboConfig>[3] = {}
 ): Promise<{ config: ReachabilityConfig; kuboConfigChanged: boolean }> {
     const configPath = path.join(options.kuboRepoPath, "config");
     const current = JSON.parse(await fs.readFile(configPath, "utf-8"));
-    const { kuboConfig, kuboEdits } = planKuboConfig(current, config, enabled);
+    const { kuboConfig, kuboEdits } = planKuboConfig(current, config, enabled, planOptions);
     const kuboConfigChanged = JSON.stringify(kuboConfig) !== JSON.stringify(current);
     if (kuboConfigChanged) await writeJsonAtomic(configPath, kuboConfig);
     const next: ReachabilityConfig = { ...config, enabled };
@@ -429,6 +430,8 @@ export async function runReachabilitySetup(options: SetupOptions, deps: SetupDep
 
     const previous = await readReachabilityConfig(options.dataPath);
     const autoTlsOptedOut = options.autoTls === undefined ? previous?.autoTls === false : !options.autoTls;
+    // --autotls is the operator asking for it, which outranks an AutoTLS.Enabled they set by hand earlier. A plain rerun keeps that.
+    const planOptions = { forceAutoTls: options.autoTls === true };
     // pkc-js may be rewriting this file, so a parse error is as possible as a missing file.
     const kuboConfigFile = await fs
         .readFile(path.join(options.kuboRepoPath, "config"), "utf-8")
@@ -532,7 +535,7 @@ export async function runReachabilitySetup(options: SetupOptions, deps: SetupDep
         if (options.autoTls === undefined || (served.autoTls === false) === autoTlsOptedOut) return served;
         const { autoTls: _choice, autoTlsAnnounce: storedAutoTls, ...rest } = served;
         const chosen: ReachabilityConfig = { ...rest, ...(autoTlsOptedOut ? { autoTls: false } : storedAutoTls ? { autoTlsAnnounce: storedAutoTls } : {}) };
-        const next = await applyKuboConfig({ ...chosen, mode: modeForAnnounced(chosen) }, options, true);
+        const next = await applyKuboConfig({ ...chosen, mode: modeForAnnounced(chosen) }, options, true, planOptions);
         await restartAndVerifyKubo(next.config, next.kuboConfigChanged, options, deps);
         deps.log(autoTlsOptedOut ? "AutoTLS is now off for this node." : "AutoTLS is now on for this node.");
         return next.config;
@@ -613,9 +616,7 @@ export async function runReachabilitySetup(options: SetupOptions, deps: SetupDep
     let externalAnnounce = previous?.externalAnnounce ?? [];
     let applied = await applyKuboConfig(
         { ...buildConfig(externalAnnounce, wantsWss(externalAnnounce) || options.announce !== undefined), ...(previous?.kuboEdits ? { kuboEdits: previous.kuboEdits } : {}) },
-        options,
-        true
-    );
+        options, true, planOptions);
     // The config is the decision now. A decline left behind would only show up again after a purge.
     await clearReachabilityDeclined(options.dataPath);
     await restartAndVerifyKubo(applied.config, applied.kuboConfigChanged, options, deps);
@@ -631,9 +632,7 @@ export async function runReachabilitySetup(options: SetupOptions, deps: SetupDep
             // Back to how it was before this attempt, so a failed try does not cost AutoTLS or the filter.
             applied = await applyKuboConfig(
                 { ...buildConfig(externalAnnounce, wantsWss(externalAnnounce)), ...(applied.config.kuboEdits ? { kuboEdits: applied.config.kuboEdits } : {}) },
-                options,
-                true
-            );
+                options, true, planOptions);
             await restartAndVerifyKubo(applied.config, applied.kuboConfigChanged, options, deps);
             throw new SetupRefusedError(`Could not complete a libp2p handshake with this node through ${options.announce}, so it was not announced: ${(error as Error).message}`);
         }
@@ -645,7 +644,7 @@ export async function runReachabilitySetup(options: SetupOptions, deps: SetupDep
         if (handshakeMs !== undefined && handshakeMs >= SLOW_HANDSHAKE_MS)
             deps.warn(`The handshake through ${options.announce} took ${formatSeconds(handshakeMs)}, and browsers give up on an address after ${formatSeconds(BROWSER_DIAL_TIMEOUT_MS)}, so some may fail to connect. Check it again with: bitsocial reachability status`);
         externalAnnounce = [...new Set([...externalAnnounce, options.announce])];
-        applied = await applyKuboConfig({ ...buildConfig(externalAnnounce, true), ...(applied.config.kuboEdits ? { kuboEdits: applied.config.kuboEdits } : {}) }, options, true);
+        applied = await applyKuboConfig({ ...buildConfig(externalAnnounce, true), ...(applied.config.kuboEdits ? { kuboEdits: applied.config.kuboEdits } : {}) }, options, true, planOptions);
         await restartAndVerifyKubo(applied.config, applied.kuboConfigChanged, options, deps);
     }
     // AutoTLS registers only on an address the internet reaches, so with none found there is nothing to wait for.
@@ -666,7 +665,7 @@ export async function runReachabilitySetup(options: SetupOptions, deps: SetupDep
             if (autoTls.announced.join() !== autoTlsAnnounce.join()) {
                 autoTlsAnnounce = autoTls.announced;
                 // Only config.json changes: kubo announces these itself.
-                applied = await applyKuboConfig({ ...buildConfig(externalAnnounce, applied.config.serveWss !== false), ...(applied.config.kuboEdits ? { kuboEdits: applied.config.kuboEdits } : {}) }, options, true);
+                applied = await applyKuboConfig({ ...buildConfig(externalAnnounce, applied.config.serveWss !== false), ...(applied.config.kuboEdits ? { kuboEdits: applied.config.kuboEdits } : {}) }, options, true, planOptions);
             }
         }
     }

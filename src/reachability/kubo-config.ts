@@ -134,7 +134,9 @@ const appendMissing = (existing: string[], entries: string[]) => {
 export function planKuboConfig(
     currentKuboConfig: any,
     reachabilityConfig: ReachabilityKuboInput,
-    enabled: boolean
+    enabled: boolean,
+    // forceAutoTls: the operator asked for AutoTLS on this run, which outranks a value they set by hand earlier.
+    { forceAutoTls = false }: { forceAutoTls?: boolean } = {}
 ): { kuboConfig: any; kuboEdits: KuboEditRecord | undefined } {
     const config = structuredClone(currentKuboConfig ?? {});
     const previousEdits = reachabilityConfig.kuboEdits;
@@ -180,7 +182,7 @@ export function planKuboConfig(
     if (wanted === undefined) {
         if (autoTls) restoreAutoTls(config, autoTls);
         autoTls = undefined;
-    } else if (!autoTls || (autoTls.setTo ?? false) !== wanted) {
+    } else if (!autoTls || (autoTls.setTo ?? false) !== wanted || (forceAutoTls && wanted)) {
         autoTls = {
             sectionShape: autoTls?.sectionShape ?? shapeOf(config.AutoTLS),
             enabledShape: autoTls?.enabledShape ?? shapeOf(config.AutoTLS?.Enabled),

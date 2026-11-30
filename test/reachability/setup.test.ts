@@ -804,6 +804,22 @@ describe("a setup run that cannot issue any certificate", () => {
             expect((await snapshot()).config!.autoTls).toBeUndefined();
         });
 
+        // Review on #294: a rerun keeps AutoTLS as the operator set it by hand, but --autotls is them asking for it back.
+        it("--autotls turns AutoTLS back on in kubo's config after the operator turned it off by hand, and a plain rerun does not", async () => {
+            const { options, deps } = await prepare();
+            const repoConfig = path.join(options().kuboRepoPath, "config");
+            const kubo = async () => JSON.parse(await fs.readFile(repoConfig, "utf-8"));
+            await fs.writeFile(repoConfig, JSON.stringify({ Addresses: { Swarm: ["/ip4/0.0.0.0/tcp/4001"], AppendAnnounce: [] }, Swarm: {} }));
+            const noPublicIp = { overrides: { publicIps: [] } };
+            await runReachabilitySetup(options(noPublicIp), deps);
+            expect((await kubo()).AutoTLS.Enabled).toBe(true);
+            await fs.writeFile(repoConfig, JSON.stringify({ ...(await kubo()), AutoTLS: { Enabled: false } }));
+            await runReachabilitySetup(options(noPublicIp), deps);
+            expect((await kubo()).AutoTLS.Enabled).toBe(false);
+            await runReachabilitySetup(options({ ...noPublicIp, autoTls: true }), deps);
+            expect((await kubo()).AutoTLS.Enabled).toBe(true);
+        });
+
         it("plain setup on a node its proxy already serves: keeps that address, and says why it has none of its own", async () => {
             const { options, deps, warnings } = await prepareDenied(servingNode({ mode: "reverse-proxy", publicIps: [], announce: [ADDRESS], externalAnnounce: [ADDRESS] }));
             const result = await runReachabilitySetup(options(WITH_PUBLIC_IP), deps);
