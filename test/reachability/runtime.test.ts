@@ -1841,6 +1841,23 @@ describe("ReachabilityRuntime", () => {
             });
         });
 
+        // Review on #294: the check went on with the config it had read before, as if the node were still enabled.
+        it("stops the check when the node was disabled while kubo was being asked for its AutoTLS address", async () => {
+            let derivedAsked = 0;
+            let disable = async () => {};
+            const { runtime, dataPath, events } = await autoTlsNode(baseConfig(), {
+                kuboIdentity: async () => (await disable(), { peerId, addresses: [`${autoTls}/p2p/${peerId}`] }),
+                derivePublicIps: async () => (derivedAsked++, [V4])
+            });
+            disable = async () => writeReachabilityConfig(dataPath, { ...(await readReachabilityConfig(dataPath))!, enabled: false });
+            await runtime.runChecks();
+            const config = (await readReachabilityConfig(dataPath))!;
+            expect(config.enabled).toBe(false);
+            expect(config.autoTlsAnnounce).toBeUndefined();
+            expect(derivedAsked).toBe(0);
+            expect(events).not.toContain("restart kubo");
+        });
+
         it("dials the AutoTLS address in the periodic check, like setup's own", async () => {
             const dialed: string[] = [];
             const { runtime, dataPath, warnings } = await watched(withAutoTls(), { dialAddress: async (address) => (dialed.push(address), { peerId, handshakeMs: 400 }) });

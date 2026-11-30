@@ -739,7 +739,7 @@ export class ReachabilityRuntime {
         if (found.length === stored.length && found.every((address) => stored.includes(address))) return config;
         // Setup or disable may have replaced the file since it was read, and what they wrote must stand.
         const latest = await this.readConfig();
-        if (JSON.stringify(latest) !== JSON.stringify(config)) return latest?.enabled ? latest : config;
+        if (JSON.stringify(latest) !== JSON.stringify(config)) return latest ?? config;
         const { autoTlsAnnounce: _previous, ...rest } = config;
         const next: ReachabilityConfig = { ...rest, ...(found.length > 0 ? { autoTlsAnnounce: found } : {}) };
         await writeReachabilityConfig(this.deps.dataPath, next);
@@ -769,6 +769,7 @@ export class ReachabilityRuntime {
         config = await this.migrateAutoTls(config);
         if (!config.enabled) return;
         config = await this.followAutoTlsAddresses(config);
+        if (!config.enabled) return;
         // Configs written before the daemon kept mode up to date can disagree with their own addresses.
         const mode = modeForAnnounced(config, await this.domainServedHere(config));
         if (mode !== config.mode) {
