@@ -913,13 +913,15 @@ fsp.readFile = async (file, ...rest) => {
     });
 
     // A run's files can add up to --logMaxTotalSize (200 MB by default), so -n N must not read and parse all of them.
-    // The preload prints the path of each log file read on stderr.
+    // The preload prints the path of each log file read on stderr, once the read is done, so a test that writes on
+    // seeing it writes after the read.
     describe("-n reads only the files it needs", () => {
         const recordReads = `import fsp from "node:fs/promises";
 const readFile = fsp.readFile;
 fsp.readFile = async (file, ...rest) => {
+    const content = await readFile(file, ...rest);
     if (String(file).endsWith(".jsonl")) process.stderr.write("READ_LOG_FILE " + String(file) + "\\n");
-    return readFile(file, ...rest);
+    return content;
 };`;
         const env = { NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(recordReads)}` };
         const stem = "bitsocial_cli_daemon_2026-07-06T00-00-00.000Z";
