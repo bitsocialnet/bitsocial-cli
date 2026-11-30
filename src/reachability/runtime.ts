@@ -870,6 +870,7 @@ export class ReachabilityRuntime {
         const current = await this.readConfig();
         const stillAnnounced = new Set(current?.enabled ? wssAddressesOf(current) : []);
         const autoTlsAddresses = current?.autoTlsAnnounce ?? [];
+        const forge = autoTlsAddresses.length > 0 ? autoTlsDomainSuffix(await this.readKuboConfigFile()) : undefined;
         const addresses = found.filter(({ address }) => stillAnnounced.has(address));
         if (addresses.length === 0) return this.forgetWssChecks();
         const funnelIngress = addresses.some(({ address }) => isFunnelAddress(address)) ? foundIngress : undefined;
@@ -896,7 +897,7 @@ export class ReachabilityRuntime {
                 this.wssTrouble.add(result.address);
                 if (forgeFailures >= FORGE_DOWN_AFTER_CHECKS)
                     // What works now, not what is on record: another AutoTLS address may still work, and one of setup's may not.
-                    this.warnThrottled(`forge:${result.address}`, `${forgeDownMessage(result.address, result.error, addresses.filter((other) => other.status === "ok").map((other) => other.address))}. ${STATUS_HINT}`);
+                    this.warnThrottled(`forge:${result.address}`, `${forgeDownMessage(result.address, result.error, addresses.filter((other) => other.status === "ok").map((other) => other.address), forge)}. ${STATUS_HINT}`);
             } else if (troubled) {
                 this.wssTrouble.add(result.address);
                 const finding =

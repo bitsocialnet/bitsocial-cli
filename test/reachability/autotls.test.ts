@@ -2,7 +2,7 @@ import fs from "fs/promises";
 import path from "path";
 import { directory as randomDirectory } from "tempy";
 import { describe, expect, it } from "vitest";
-import { autoTlsAddressesOf, isAutoTlsAddress, isForgeFailure, readAutoTlsCertificates } from "../../src/reachability/autotls.js";
+import { autoTlsAddressesOf, autoTlsCertificateFix, forgeDownMessage, isAutoTlsAddress, isForgeFailure, readAutoTlsCertificates } from "../../src/reachability/autotls.js";
 
 const PEER = "12D3KooWKWyr2rBUftSL2mq8ESvrXCAoB12AFMeqfRskkn7dP6J2";
 const SHORT = "/dns4/93-184-216-34.k51qzi5uqu5dtestpeer.libp2p.direct/tcp/4001/tls/ws";
@@ -46,6 +46,15 @@ describe("a failure that points at the forge", () => {
     it("is never a handshake that worked", () => expect(isForgeFailure({ status: "ok" })).toBe(false));
 });
 
+describe("the warning that the forge is down", () => {
+    it("names libp2p.direct by default and the operator's own forge when one is configured", () => {
+        expect(forgeDownMessage(SHORT, "x", [])).toContain("the libp2p.direct service");
+        const own = forgeDownMessage("/dns4/93-184-216-34.peer.forge.example/tcp/4001/tls/ws", "x", [], "forge.example");
+        expect(own).toContain("the forge.example service");
+        expect(own).not.toContain("libp2p.direct");
+    });
+});
+
 describe("kubo's AutoTLS certificate", () => {
     const install = async (kuboConfig: unknown) => {
         const repo = randomDirectory();
@@ -67,6 +76,15 @@ describe("kubo's AutoTLS certificate", () => {
     it("is found by the forge in kubo's config when no suffix is passed", async () => {
         expect(await readAutoTlsCertificates(await install({ AutoTLS: { DomainSuffix: "forge.example" } }), now)).toEqual([]);
         expect(await readAutoTlsCertificates(await install({ AutoTLS: { DomainSuffix: "direct" } }), now)).toHaveLength(1);
+    });
+
+    // Review on #294: with a forge of the operator's own, the messages still blamed libp2p.direct.
+    it("carries the forge it was issued under, and the advice names that forge", async () => {
+        const [certificate] = await readAutoTlsCertificates(await install({ AutoTLS: { DomainSuffix: "direct" } }), now);
+        expect(certificate!.forge).toBe("direct");
+        expect(autoTlsCertificateFix(certificate!)).toContain("through the direct service");
+        expect(autoTlsCertificateFix(certificate!)).not.toContain("libp2p.direct");
+        expect(autoTlsCertificateFix({ ...certificate!, forge: "libp2p.direct" })).toContain("through the libp2p.direct service");
     });
 
     it("is none on a repo without one", async () => expect(await readAutoTlsCertificates(randomDirectory(), now)).toEqual([]));

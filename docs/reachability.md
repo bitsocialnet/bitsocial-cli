@@ -72,7 +72,7 @@ Either one alone gives browsers WSS. Both is the aim, because they fail independ
 - **Nodes set up by an older version** had AutoTLS turned off. The daemon turns it back on and adds the listeners at its next check, with one kubo restart, and logs it. This happens whatever AutoTLS was set to before `setup`, since that value cannot tell an operator's choice from a leftover.
 - **When kubo stops announcing it.** The daemon drops the recorded address, and with it `+autotls` in `mode` and the checks of it, at once when kubo's config says kubo cannot serve AutoTLS (`AutoTLS.Enabled` set to `false` by hand, or no listener left for it), and after three 5-minute checks in a row in which running kubo announced none. It is kept while kubo is down, and through a forge outage, during which kubo goes on announcing it. An address kubo announces again later is recorded again.
 - **Opting out.** `setup --no-autotls` turns AutoTLS off on a node that serves WSS through Caddy or a proxy, and leaves it as it was on a node that does not. The choice is stored as `"autoTls": false` in `config.json`.
-- **`AutoTLS.DomainSuffix`** in kubo's config is honoured, for a forge you host yourself.
+- **`AutoTLS.DomainSuffix`** in kubo's config is honoured, for a forge you host yourself. Warnings and `status` then name that forge instead of `libp2p.direct`.
 
 ### `--announce` and this node's own certificate
 

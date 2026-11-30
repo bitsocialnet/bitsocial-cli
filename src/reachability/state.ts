@@ -81,6 +81,8 @@ export interface CertificateInfo {
     hoursLeft: number;
     // kubo's own, under the forge's name. It is renewed through the forge, not over TCP 80 or 443 as Caddy's are.
     autoTls?: true;
+    // The forge that name is under, libp2p.direct unless kubo's config names another.
+    forge?: string;
 }
 
 export interface ReachabilityStatus {

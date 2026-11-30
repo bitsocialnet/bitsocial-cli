@@ -141,7 +141,8 @@ export default class Status extends Command {
         if (status.domain) this.log(`Domain: ${status.domain}`);
         this.log(`Announced addresses: ${status.addresses.length + status.autoTlsAddresses.length > 0 ? "" : "none"}`);
         for (const address of status.addresses) this.log(`  ${address}`);
-        for (const address of status.autoTlsAddresses) this.log(`  ${address} (AutoTLS, depends on libp2p.direct)`);
+        const forge = status.certificates.find((certificate) => certificate.autoTls)?.forge ?? "libp2p.direct";
+        for (const address of status.autoTlsAddresses) this.log(`  ${address} (AutoTLS, depends on ${forge})`);
         this.log(`Certificates: ${status.certificates.length > 0 ? "" : "none"}`);
         for (const certificate of status.certificates)
             this.log(`  ${certificate.names.join(", ")}: expires ${certificate.notAfter} (${certificate.hoursLeft} h left)`);
