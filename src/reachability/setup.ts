@@ -243,6 +243,7 @@ export async function discoverPublicIps(
     return { publicIps: [...ips], ...(router ? { router } : {}), refused, sawCgnat };
 }
 
+const CHANGED_MEANWHILE = "The reachability config changed while setup was running, so this run left it as it is now. Run setup again to apply it.";
 const BIND_DENIED_REASON = "Caddy has no permission to bind TCP 443";
 // Asked before anything has dialed the address, so it says what is known: kubo announces it.
 const autoTlsAlreadyAnnounced = (forge: string) =>
@@ -439,7 +440,9 @@ export async function runReachabilitySetup(options: SetupOptions, deps: SetupDep
         .catch(() => undefined);
     const forgeSuffix = autoTlsDomainSuffix(kuboConfigFile);
     // What kubo announces before this run changes anything. A fresh repo has AutoTLS on, so a public node often has its address already.
-    let autoTlsAnnounce = autoTlsOptedOut ? [] : autoTlsAddressesOf((await (deps.kuboIdentity ?? (() => kuboIdentity(options.kuboRpcUrl)))())?.addresses ?? [], forgeSuffix);
+    // While kubo is not running there is nobody to ask, and the address on record stays, as it does in the daemon.
+    const identityAtStart = autoTlsOptedOut ? undefined : await (deps.kuboIdentity ?? (() => kuboIdentity(options.kuboRpcUrl)))();
+    let autoTlsAnnounce = autoTlsOptedOut ? [] : identityAtStart ? autoTlsAddressesOf(identityAtStart.addresses, forgeSuffix) : (previous?.autoTlsAnnounce ?? []);
     const httpsPort = options.overrides?.httpsPort ?? 443;
     const wsPort = previous?.wsPort ?? options.overrides?.wsPort ?? (await chooseWsPort(previous, options.kuboRepoPath));
     const caddyAdminPort = await chooseAdminPort(previous, options.dataPath);
@@ -531,8 +534,15 @@ export async function runReachabilitySetup(options: SetupOptions, deps: SetupDep
         const message = `${reason}, so nothing changed and this node still announces ${served.announce.join(", ")}.`;
         if (options.announce) throw new SetupRefusedError(message);
         deps.warn(message);
-        // A choice about AutoTLS made on this run needs none of what failed, so it is applied all the same.
-        if (options.autoTls === undefined || (served.autoTls === false) === autoTlsOptedOut) return served;
+        // A choice about AutoTLS made on this run needs none of what failed, so it is applied all the same. --autotls
+        // is applied even when it was the stored choice already, since it also undoes an AutoTLS.Enabled set by hand.
+        if (options.autoTls === undefined || ((served.autoTls === false) === autoTlsOptedOut && !planOptions.forceAutoTls)) return served;
+        // Issuing certificates can take 90 s. An operator may have run disable or another setup during it, which must stand.
+        const latest = await readReachabilityConfig(options.dataPath);
+        if (JSON.stringify(latest) !== JSON.stringify(served)) {
+            deps.log(CHANGED_MEANWHILE);
+            return latest ?? served;
+        }
         const { autoTls: _choice, autoTlsAnnounce: storedAutoTls, ...rest } = served;
         const chosen: ReachabilityConfig = { ...rest, ...(autoTlsOptedOut ? { autoTls: false } : storedAutoTls ? { autoTlsAnnounce: storedAutoTls } : {}) };
         const next = await applyKuboConfig({ ...chosen, mode: modeForAnnounced(chosen) }, options, true, planOptions);
@@ -660,6 +670,11 @@ export async function runReachabilitySetup(options: SetupOptions, deps: SetupDep
             const latest = await readReachabilityConfig(options.dataPath);
             if (latest && !latest.enabled) {
                 deps.log("Reachability was disabled while setup was running, so it stays off. To turn it on, run: bitsocial reachability enable");
+                return latest;
+            }
+            // Another setup run that finished meanwhile wrote choices this run does not know.
+            if (latest && JSON.stringify(latest) !== JSON.stringify(applied.config)) {
+                deps.log(CHANGED_MEANWHILE);
                 return latest;
             }
             if (autoTls.announced.join() !== autoTlsAnnounce.join()) {

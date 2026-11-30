@@ -1,3 +1,4 @@
+import { readFileSync, writeFileSync } from "fs";
 import fs from "fs/promises";
 import http from "http";
 import type { AddressInfo } from "net";
@@ -778,6 +779,21 @@ describe("a setup run that cannot issue any certificate", () => {
                 expect(logs.join("\n")).toContain("Reachability was disabled while setup was running");
             });
 
+            // Review on #294: another setup run can finish during the wait, and what it wrote must not be replaced by this run's older copy.
+            it("does not overwrite a config another setup run wrote while it waited", async () => {
+                const { options, deps, logs, snapshot } = await prepareDenied();
+                const dataPath = options().dataPath;
+                const dial = async () => {
+                    await writeReachabilityConfig(dataPath, { ...(await readReachabilityConfig(dataPath))!, autoTls: false });
+                    return { peerId: "peer" };
+                };
+                await runReachabilitySetup(options(WITH_PUBLIC_IP), { ...deps, confirm: async () => false, runSudoSetcap: async () => false, kuboIdentity: lateAutoTls(), autoTlsWaitMs: 5_000, autoTlsPollMs: 10, dial });
+                const stored = (await snapshot()).config!;
+                expect(stored.autoTls).toBe(false);
+                expect(stored.autoTlsAnnounce).toBeUndefined();
+                expect(logs.join("\n")).toContain("changed while setup was running");
+            });
+
             it("--no-autotls is remembered, and --autotls turns it back on", async () => {
                 const { options, deps, snapshot } = await prepareDenied();
                 await runReachabilitySetup(options({ ...WITH_PUBLIC_IP, autoTls: false }), { ...deps, ...{ confirm: async () => false, runSudoSetcap: async () => false }, ...announcing() });
@@ -818,6 +834,45 @@ describe("a setup run that cannot issue any certificate", () => {
             expect((await kubo()).AutoTLS.Enabled).toBe(false);
             await runReachabilitySetup(options({ ...noPublicIp, autoTls: true }), deps);
             expect((await kubo()).AutoTLS.Enabled).toBe(true);
+        });
+
+        // Reviews on #294, all about a run that leaves a serving node as it was.
+        describe("an AutoTLS choice on a node left as it was", () => {
+            const AUTOTLS = "/dns4/93-184-216-34.k51qzi5uqu5dtestpeer.libp2p.direct/tcp/4001/tls/ws";
+            const noPublicIp = { overrides: { publicIps: [] } };
+
+            it("--autotls turns AutoTLS back on after the operator turned it off by hand", async () => {
+                const { options, deps } = await prepare();
+                const { dataPath, kuboRepoPath } = options();
+                const repoConfig = path.join(kuboRepoPath, "config");
+                const kubo = async () => JSON.parse(await fs.readFile(repoConfig, "utf-8"));
+                await fs.writeFile(repoConfig, JSON.stringify({ Addresses: { Swarm: ["/ip4/0.0.0.0/tcp/4001"], AppendAnnounce: [] }, Swarm: {} }));
+                await applyKuboConfig(servingNode(), { dataPath, kuboRepoPath }, true);
+                await fs.writeFile(caddyfilePath(dataPath), CADDYFILE);
+                await fs.writeFile(repoConfig, JSON.stringify({ ...(await kubo()), AutoTLS: { Enabled: false } }));
+                await runReachabilitySetup(options(noPublicIp), deps);
+                expect((await kubo()).AutoTLS.Enabled).toBe(false);
+                await runReachabilitySetup(options({ ...noPublicIp, autoTls: true }), deps);
+                expect((await kubo()).AutoTLS.Enabled).toBe(true);
+            });
+
+            it("is not applied to a node that was disabled while setup ran", async () => {
+                const { options, deps, snapshot } = await prepare(servingNode());
+                const dataPath = options().dataPath;
+                const configPath = path.join(reachabilityDir(dataPath), "config.json");
+                // The warning comes just before the choice is applied, which stands in for a disable that finished during the run.
+                const warn = () => writeFileSync(configPath, JSON.stringify({ ...JSON.parse(readFileSync(configPath, "utf-8")), enabled: false }));
+                const result = await runReachabilitySetup(options({ ...noPublicIp, autoTls: false }), { ...deps, warn });
+                expect(result.enabled).toBe(false);
+                expect((await snapshot()).config!.enabled).toBe(false);
+            });
+
+            it("keeps the AutoTLS address on record when kubo is not running to be asked", async () => {
+                const { options, deps } = await prepare(servingNode({ mode: "autotls", announce: [], publicIps: [], serveWss: false, autoTlsAnnounce: [AUTOTLS] }));
+                const result = await runReachabilitySetup(options(noPublicIp), deps);
+                expect(result.autoTlsAnnounce).toEqual([AUTOTLS]);
+                expect(result.mode).toBe("autotls");
+            });
         });
 
         it("plain setup on a node its proxy already serves: keeps that address, and says why it has none of its own", async () => {
