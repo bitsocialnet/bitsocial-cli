@@ -2,7 +2,9 @@
 
 `bitsocial reachability` makes this machine's kubo dialable from browsers, checks that it worked, and keeps it working from the daemon. It sets up two of the ways a browser can dial a node:
 
-- **WebSocket Secure (WSS):** needs a certificate browsers trust. kubo cannot load a certificate itself, so a TLS terminator sits in front of it.
+- **WebSocket Secure (WSS):** needs a certificate browsers trust. A node can have two such addresses, and `setup` aims for both (see [Two WSS addresses](#two-wss-addresses)):
+  - **On its own IP or domain.** kubo cannot load a certificate itself, so a TLS terminator, Caddy, sits in front of it on TCP 443.
+  - **AutoTLS.** kubo gets a certificate for a name under `libp2p.direct` and serves WSS on its own swarm port, with nothing in front of it.
 - **WebTransport:** needs no certificate authority, but only works for browsers that support it, and only if inbound UDP reaches the machine. Some ISPs filter UDP 4001, so kubo also listens on UDP 443.
 
 ## Commands
@@ -21,10 +23,11 @@ All take `--pkcOptions.dataPath`. `setup` also takes:
 | `--domain <name>` | A domain pointing at this machine, to get a certificate for or to forward through your own server |
 | `--announce <multiaddr>` | An address your own server or Tailscale Funnel serves. Announced only after a real libp2p handshake through it succeeds within the 6 seconds a browser allows, tried three times, 15 seconds apart. `setup` prints how long the handshake took and warns from 3 seconds. A name in the address is resolved over public DNS first, see [Where a name is resolved](#where-a-name-is-resolved). `setup` then prints a `curl` test to run from another network, because that handshake comes from this machine. Needs no permission to bind TCP 443 or 80, see [`--announce` and this node's own certificate](#--announce-and-this-nodes-own-certificate) |
 | `--force` | Continue when the domain does not resolve to this machine, for a proxy in front of it. Remembered for later runs |
+| `--no-autotls` | Turn kubo's AutoTLS off and do without its address. Remembered for later runs, until `--autotls` turns it back on. See [Two WSS addresses](#two-wss-addresses) |
 | `--staging` | Use the Let's Encrypt staging CA, whose certificates browsers do not trust |
 | `--non-interactive` | Never ask. Prompts already only appear when stdin is a TTY |
 
-Exit codes: `0` done (read the output, since this can still mean no WSS, e.g. no public address was found), `1` refused (a domain that does not point here, a failed `--announce`), `2` you have to act first, and nobody could be asked. A `2` can come after `setup` has already written its config, as when Caddy may not bind TCP 443 (see [Troubleshooting](#troubleshooting)).
+Exit codes: `0` done (read the output, since this can still mean no WSS, e.g. no public address was found), `1` refused (a domain that does not point here, a failed `--announce`), `2` you have to act first, and nobody could be asked. A `2` can come after `setup` has already written its config, as when Caddy may not bind TCP 443 (see [Troubleshooting](#troubleshooting)). A node whose AutoTLS address works has WSS, so what would be a `2` is a `0` there, with the steps for the second address printed as optional.
 
 ### Declining
 
@@ -36,6 +39,7 @@ The marker sits outside `reachability/`, so `disable --purge` keeps it. Purging 
 
 ```
 browser ──wss://<ip or domain>:443──▶ Caddy ──ws://127.0.0.1:<wsPort>──▶ kubo
+browser ──wss://<ip>.<peer id>.libp2p.direct:<swarm port>─────────────▶ kubo
 browser ──WebTransport, UDP 443──────────────────────────────────────▶ kubo
 ```
 
@@ -47,8 +51,28 @@ browser ──WebTransport, UDP 443───────────────
 4. **Choose a path** and get certificates, waiting up to 90 s. Issuance succeeding is the proof that the internet reached this machine.
 5. **Apply the kubo config** and restart kubo through `POST /api/v0/shutdown`, only if the config changed or running kubo is not announcing the addresses. The daemon's watchdog brings kubo back.
 6. **Check what kubo really listens on**, because kubo keeps running and logs nothing when it cannot bind a port.
+7. **Wait up to 60 s for the AutoTLS address**, on a node with a public address, and verify it with a libp2p handshake. `setup` never fails because of AutoTLS: with no address in that time it says so, and the daemon records the address when it arrives.
 
-Reruns keep the stored choices and only add or repair. A rerun that cannot get any certificate, or finds no public address, leaves a node already serving WSS exactly as it was, and with `--announce` it is refused. Everything that succeeded is announced together, and `mode` records the combination, e.g. `ip+domain`.
+Reruns keep the stored choices and only add or repair. A rerun that cannot get any certificate, or finds no public address, leaves a node already serving WSS exactly as it was, and with `--announce` it is refused. Everything that succeeded is announced together, and `mode` records the combination, e.g. `ip+domain` or `ip+autotls`.
+
+### Two WSS addresses
+
+| | On the node's own IP or domain | AutoTLS |
+| --- | --- | --- |
+| Address | `/ip4/<ip>/tcp/443/tls/ws` | `/dns4/<ip with dashes>.<peer id>.libp2p.direct/tcp/<swarm port>/tls/ws` |
+| Served by | Caddy, which forwards to kubo | kubo itself |
+| Needs | TCP 443 reachable and bindable | kubo's swarm TCP port reachable, which a public node has anyway |
+| Depends on | Let's Encrypt | Let's Encrypt and the `libp2p.direct` forge: its DNS zone answers for the name, and every certificate renewal goes through its registration service |
+| Announced by | `Addresses.AppendAnnounce`, written by `setup` | kubo, by itself, once it holds the certificate |
+
+Either one alone gives browsers WSS. Both is the aim, because they fail independently. The forge is a public service with no committed operator: its zone went down on 2026-10-31 and every AutoTLS name stopped resolving, while nodes went on announcing them ([p2p-forge#97](https://github.com/ipshipyard/p2p-forge/issues/97)). A node that also has an address on its own IP loses nothing when that happens. So when Caddy cannot get TCP 443 and AutoTLS works, `setup` exits `0`, says AutoTLS is working, and prints how to add the address on the IP as an optional step for redundancy.
+
+- **Why `setup` writes the AutoTLS listener out.** kubo adds it by itself only while `Addresses.Swarm` holds no `/ws` listener (`AutoTLS.AutoWSS`), and the loopback listener Caddy forwards to is one. So `setup` adds `/tls/sni/*.libp2p.direct/ws` for every plain `/tcp` listener, as kubo would have, and sets `AutoTLS.Enabled` to `true`, which also skips kubo's hour of registration delay. Tested on a public host with kubo 0.43.1: the certificate came under 20 s after start, with both listeners answering ([#227](https://github.com/bitsocialnet/bitsocial-cli/issues/227)).
+- **Behind NAT** AutoTLS never registers, because the forge has to dial the node first. Nothing breaks: the node just has no AutoTLS address.
+- **Nodes set up by an older version** had AutoTLS turned off. The daemon turns it back on and adds the listeners at its next check, with one kubo restart, and logs it. On a node that served WSS this happens whatever AutoTLS was set to before `setup`, since that value cannot tell an operator's choice from a leftover. On a node without WSS the old version never touched AutoTLS, so one that is off there was turned off by hand: it stays off, and the daemon stores that as the opt-out.
+- **When kubo stops announcing it.** The daemon drops the recorded address, and with it `+autotls` in `mode` and the checks of it, at once when kubo's config says kubo cannot serve AutoTLS (`AutoTLS.Enabled` set to `false` by hand, or no listener left for it), and after three 5-minute checks in a row in which running kubo announced none. It is kept while kubo is down, and through a forge outage, during which kubo goes on announcing it. An address kubo announces again later is recorded again.
+- **Opting out.** `setup --no-autotls` sets `AutoTLS.Enabled` to `false` in kubo's config, whether or not the node serves WSS through Caddy or a proxy, so kubo stops announcing the address. The choice is stored as `"autoTls": false` in `config.json`, and `disable` puts `AutoTLS.Enabled` back as it was.
+- **`AutoTLS.DomainSuffix`** in kubo's config is honoured, for a forge you host yourself. Warnings and `status` then name that forge instead of `libp2p.direct`.
 
 ### `--announce` and this node's own certificate
 
@@ -98,6 +122,8 @@ A browser's libp2p gives up on an address after 6 seconds (js-libp2p's per-addre
 A failure through a `ts.net` name is always `failed`, never `unconfirmed`, because a Tailscale Funnel name leads to Tailscale's servers and not back through the node's own router.
 
 `status --json` lists every address that was dialed under `wssHandshakes`, `setup`'s own included, each with `status`, `handshakeMs`, and `slow`, `timedOut` or `error` where they apply. `unmanagedAddresses` keeps its meaning.
+
+On a node `setup` configured, `status` lists kubo's AutoTLS address under `Announced addresses`, marked `(AutoTLS, depends on libp2p.direct)`, and its certificate under `Certificates`. `--json` has the address under `autoTlsAddresses`, apart from `addresses`, which holds what `setup` told kubo to announce.
 
 #### Where a name is resolved
 
@@ -151,9 +177,10 @@ All of it comes from one pure function, `computeKuboConfig` in `src/reachability
 | `Addresses.Swarm` | Adds `/ip4/127.0.0.1/tcp/<wsPort>/ws`, 4002 unless taken | What the terminator forwards to |
 | `Addresses.AppendAnnounce` | One entry per verified address | What peers and routers hand out |
 | `Swarm.AddrFilters` | Removes `/ip4/127.0.0.0/ipcidr/8` | The `server` profile adds it, and it rejects connections from a local terminator |
-| `AutoTLS.Enabled` | `false` | Flip it back by editing the kubo config. Repairs and `disable` keep your choice |
+| `Addresses.Swarm` | Adds `<listener>/tls/sni/*.libp2p.direct/ws` for every plain `/tcp` listener, unless you already wrote one | kubo does not add its AutoTLS listener next to ours, see [Two WSS addresses](#two-wss-addresses) |
+| `AutoTLS.Enabled` | `true`, or `false` after `--no-autotls` | A value you set by hand afterwards is kept by repairs, plain reruns and `disable`. `setup --autotls` turns it back on |
 
-Only the first row applies until something can terminate WSS.
+Until something can terminate WSS, the loopback listener and the `AddrFilters` change are left out.
 
 `config.json` records exactly what was changed (`kuboEdits`). That tells our entries apart from identical ones you wrote, so `disable` removes only the copies it added and leaves yours alone, along with anything you added while enabled. One exception: a loopback filter you put back is removed again on the next apply, because it blocks the terminator.
 
@@ -182,8 +209,8 @@ When `config.json` exists and is enabled, the daemon runs Caddy as a child proce
 | At start | On every node, checks for about 2 minutes that running kubo announces a public address (see `public-address-announced` under [Troubleshooting](#troubleshooting)) and warns once, with the fix, if it still announces none. Stays quiet if kubo never answers. Logs browser addresses and certificate expiry. With nothing configured, checks for addresses `setup` does not manage and warns, naming `setup`, if none work. On a declined node, logs one line |
 | Every hour, while undecided | Repeats that check once and warns again if nothing works (see [Declining](#declining)) |
 | Every 5 s | Starts, reloads or stops Caddy to match the stored state, so `setup`, `enable` and `disable` apply to a running daemon and a crashed Caddy comes back |
-| Every 5 min | Re-derives public IPs, verifies announced names, checks certificate expiry |
-| Every 15 min, first after 1 min | Dials every announced WSS address the way `status` does and warns when one has become slow or stopped working, see [The periodic WSS check](#the-periodic-wss-check). `--wssCheckIntervalMinutes` on `bitsocial daemon` sets the interval, and `0` turns it off |
+| Every 5 min | Re-derives public IPs, verifies announced names, checks certificate expiry, the AutoTLS certificate included. Records the AutoTLS address kubo announces in `config.json` (`autoTlsAnnounce`) and updates `mode`. On a node set up by an older version, turns AutoTLS on once |
+| Every 15 min, first after 1 min | Dials every announced WSS address the way `status` does, the AutoTLS one included, and warns when one has become slow or stopped working, see [The periodic WSS check](#the-periodic-wss-check). `--wssCheckIntervalMinutes` on `bitsocial daemon` sets the interval, and `0` turns it off |
 | At start and every 20 min | Renews router forwards when there is no public IPv4 on an interface. They are released on shutdown or once disabled |
 
 **IP changes.** A new address must be seen on two checks in a row, and finding nothing for an address family is not treated as a change. The daemon then rewrites the Caddyfile, reloads Caddy, waits for the certificate, updates `AppendAnnounce` and restarts kubo. If no certificate can be issued at all, it keeps the stored addresses.
@@ -210,6 +237,21 @@ An address that passed `setup` can stop working for browsers later without anyth
 
 The check only observes. It never stops announcing an address or changes the kubo config, because a slow address may still serve some browsers and a failed dial from the node's own machine is weak evidence.
 
+#### When the forge is down
+
+An AutoTLS address can fail without anything being wrong on the node. The check tells that apart by the failure: public DNS has no record for the `libp2p.direct` name, or the certificate kubo serves is not accepted.
+
+| Result | What the daemon does |
+| --- | --- |
+| Such a failure on one check | Only the line in the log file. One failed lookup can be a resolver hiccup |
+| On two checks in a row | Warns on stdout that the AutoTLS address stopped working because of the service it depends on, at most once an hour while it lasts. It names the WSS addresses that passed the same check, or, when none did, tells you to run `bitsocial reachability setup` to add one on the machine's own IP |
+| Any other failure of the AutoTLS address | The same warning as for any address, at once |
+| It works again | Logs it once |
+
+The address stays announced throughout. kubo announces it itself, a name that does not resolve costs a browser one quick DNS failure, and it works again as soon as the forge does. The daemon does not bring up the address on the IP by itself: that needs TCP 443 and a Let's Encrypt order, which is `setup`'s job, and on a node that has both addresses nothing needs doing.
+
+**The AutoTLS certificate.** kubo renews it about 30 days before it expires, through the forge. If only the forge's registration service is down, the address keeps working until the certificate runs out, so the daemon warns when it has under 14 days left, which means renewal has been failing for about two weeks.
+
 The last result is stored under `wssChecks` in `runtime-status.json`, with the time it was taken, each address's `status` (`ok`, `slow`, `failed` or `unconfirmed`), `handshakeMs` or `error`, and `funnelIngress`. A slow or failed result also sets `lastProblemAt` and `lastProblem`, which stay after the address recovers. `status` prints all of it, so a problem from last night is visible on a node that works now, and `--json` has it under `lastChecks.wssChecks`:
 
 ```
@@ -222,7 +264,7 @@ The check is skipped while kubo does not answer, while reachability is disabled,
 
 A check re-reads the config when it finishes, and neither warns about nor stores an address that was dropped, or reachability disabled, while it ran. A stored result is dropped when it no longer applies: the daemon removes `wssChecks` when it finds reachability disabled or no WSS address announced, and when it starts with `--wssCheckIntervalMinutes 0`. `status` also leaves out results for addresses that are no longer announced (and the Funnel ingress latency once no Funnel address is left), and all of them while reachability is disabled, so a change shows at once rather than at the next check.
 
-**Certificates.** Caddy renews them. The daemon warns when one has under 24 hours left, which means renewal is failing.
+**Certificates.** Caddy renews them. The daemon warns when one has under 24 hours left, which means renewal is failing. For kubo's own, see [When the forge is down](#when-the-forge-is-down).
 
 The daemon sends stderr only to its log file, so these messages go to stdout where operators can see them.
 
@@ -291,7 +333,7 @@ On a node that never ran `setup`, a `Reachability: not configured` line follows,
 | `firewall` | An active `ufw` or `firewalld` does not appear to allow port 443 |
 | `daemon`, `kubo-ws` | With reachability enabled: the daemon is down, or kubo lacks the listener Caddy forwards to. `kubo-ws` is skipped when `setup` left the node without WSS |
 | `kubo-announce` | With reachability enabled: an address is missing from kubo's config, or running kubo does not announce it, so browsers cannot learn it. `reachability enable` repairs the config and restarts kubo. An entry in `Addresses.NoAnnounce` that matches the address hides it even then |
-| `certificate` | Under 24 hours left |
+| `certificate` | Under 24 hours left on one of Caddy's. For kubo's AutoTLS certificate, under 14 days left, with a fix that points at the forge (`libp2p.direct`, or the one in `AutoTLS.DomainSuffix`), since TCP 80 and 443 have no part in its renewal. It is found by the `AutoTLS.DomainSuffix` in kubo's config |
 | `inbound` | AutoNAT v2's result for each of kubo's TCP and UDP addresses: `ok` if any was reached, `warn` if none of those tested were. It is `unknown` until there are results or while kubo is down. It tests AutoTLS addresses on kubo's own listener, but did not list an address that is only announced, as one behind a reverse proxy is. Only a connection from another network can prove that one. When kubo has no peers, this diagnostic is reframed to say so (the normal idle state) instead of listing every untested address |
 
 **Linux, not root.** Both Caddy (TCP) and kubo (UDP) need permission for port 443, and `setcap` on one does not help the other. The sysctl covers both:
@@ -314,10 +356,12 @@ Otherwise use `sudo setcap cap_net_bind_service=+ep <binary>` on each. This is l
 
 - **NAT-PMP is not supported**, only UPnP, and a machine forwarded by hand may not find its public IP. See [#210](https://github.com/bitsocialnet/bitsocial-cli/issues/210).
 - **IPv4 and IPv6 get separate certificates**, because Caddy obtains one per address.
+- **A forge outage is detected from this machine**, by public DNS and the certificate. Nothing tests the AutoTLS address from another network.
+- **AutoTLS in CI.** Tests fake kubo's answers and the dials, because CI cannot use the real forge. The real certificate was checked by hand, see [#227](https://github.com/bitsocialnet/bitsocial-cli/issues/227).
 
 ## For maintainers
 
-**Layout.** The kubo edits are pure (`kubo-config.ts`). `setup.ts` is the one-shot flow, `runtime.ts` the daemon side, `lifecycle.ts` `disable` and `--purge`, `checks.ts` the requirements, `guidance.ts` the printed messages. `libp2p-dial.ts` is the handshake, `public-dns.ts` the name lookup it starts with, `unmanaged.ts` the check of announced WSS addresses built on it (`checkWssAddresses`), and `tailscale.ts` the Funnel ingress ping.
+**Layout.** The kubo edits are pure (`kubo-config.ts`). `autotls.ts` recognises AutoTLS addresses, forge failures and kubo's certificate. `setup.ts` is the one-shot flow, `runtime.ts` the daemon side, `lifecycle.ts` `disable` and `--purge`, `checks.ts` the requirements, `guidance.ts` the printed messages. `libp2p-dial.ts` is the handshake, `public-dns.ts` the name lookup it starts with, `unmanaged.ts` the check of announced WSS addresses built on it (`checkWssAddresses`), and `tailscale.ts` the Funnel ingress ping.
 
 **Bumping Caddy.** Change `CADDY_VERSION` and all six entries of `CADDY_RELEASE_SHA256` in `src/reachability/caddy.ts`, in one commit. Compute the sha256 of each archive, and check the archives against the SHA-512 `checksums.txt` on the release first. Pinning in source matters because that file shares the download's origin.
 
@@ -342,6 +386,7 @@ Otherwise use `sudo setcap cap_net_bind_service=+ep <binary>` on each. This is l
 | `BITSOCIAL_TEST_REACHABILITY_ACME_ROOT` | The CA root Caddy trusts |
 | `BITSOCIAL_TEST_REACHABILITY_PUBLIC_IPS` | Public address discovery |
 | `BITSOCIAL_TEST_REACHABILITY_HTTPS_PORT`, `_HTTP_PORT`, `_WS_PORT` | Ports 443, 80 and 4002 |
+| `BITSOCIAL_TEST_REACHABILITY_AUTOTLS_WAIT_MS` | `setup`'s 60 s wait for the AutoTLS address. `0` when unset, because the public address is a stand-in and AutoTLS registers only on a real one |
 
 - `setup` refuses the production Let's Encrypt directory when `CI` is set.
 - Node's global `WebSocket`, which libp2p uses, ignores TLS options. To trust Pebble, run the dial in a child process with `NODE_EXTRA_CA_CERTS`.

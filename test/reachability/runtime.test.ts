@@ -1701,7 +1701,309 @@ describe("ReachabilityRuntime", () => {
             }
         });
     });
+
+    // Issue #227: kubo's own AutoTLS address next to the ones setup configured, so a node has two independent WSS addresses.
+    describe("AutoTLS next to setup's addresses", () => {
+        const peerId = "12D3KooWKWyr2rBUftSL2mq8ESvrXCAoB12AFMeqfRskkn7dP6J2";
+        const own = `/ip4/${V4}/tcp/443/tls/ws`;
+        const forgeName = "93-184-216-34.k51qzi5uqu5dtestpeer.libp2p.direct";
+        const autoTls = `/dns4/${forgeName}/tcp/4001/tls/ws`;
+        const noRecord = new Error(`${forgeName} has no A record in public DNS, so browsers cannot resolve it`);
+        const withAutoTls = (overrides: Partial<ReachabilityConfig> = {}) => baseConfig({ mode: "ip+autotls", autoTlsAnnounce: [autoTls], ...overrides });
+        const kuboConfig = async (kuboRepoPath: string) => JSON.parse(await fs.readFile(path.join(kuboRepoPath, "config"), "utf-8"));
+        // A node as a version before #227 left it: AutoTLS off, and a record that does not say what was written.
+        const oldNode = async (optedOut = false) => {
+            const context = await setup();
+            const { dataPath, kuboRepoPath } = context;
+            await fs.writeFile(path.join(kuboRepoPath, "config"), JSON.stringify({ Addresses: { Swarm: ["/ip4/0.0.0.0/tcp/4001", "/ip6/::/tcp/4001"], AppendAnnounce: [] }, Swarm: {}, AutoTLS: { Enabled: true } }));
+            const { config } = await applyKuboConfig({ ...baseConfig(), autoTls: false }, { dataPath, kuboRepoPath }, true);
+            const { setTo: _unknown, ...oldAutoTls } = config.kuboEdits!.autoTls!;
+            const { autoTls: _optOut, ...withoutOptOut } = config;
+            await writeReachabilityConfig(dataPath, { ...(optedOut ? config : withoutOptOut), kuboEdits: { ...config.kuboEdits!, autoTls: oldAutoTls } });
+            return context;
+        };
+        // A node whose kubo has /tcp listeners, so setup's edits include the AutoTLS listeners and AutoTLS.Enabled.
+        const autoTlsNode = async (config: ReachabilityConfig, overrides: Partial<RuntimeDependencies> = {}) => {
+            const context = await setup(undefined, overrides);
+            const { dataPath, kuboRepoPath } = context;
+            await fs.writeFile(path.join(kuboRepoPath, "config"), JSON.stringify({ Addresses: { Swarm: ["/ip4/0.0.0.0/tcp/4001", "/ip6/::/tcp/4001"], AppendAnnounce: [] }, Swarm: {}, AutoTLS: { Enabled: true } }));
+            await applyKuboConfig(config, { dataPath, kuboRepoPath }, true);
+            return context;
+        };
+        // A node whose AutoTLS address fails or works as the test says, while its own address always works.
+        const watched = async (config: ReachabilityConfig, overrides: Partial<RuntimeDependencies> = {}) => {
+            const state = { autoTlsError: undefined as Error | undefined };
+            const context = await autoTlsNode(config, {
+                kuboIdentity: async () => ({ peerId, addresses: [] as string[] }),
+                record: () => {},
+                dialAddress: async (address) => {
+                    if (address.startsWith(autoTls) && state.autoTlsError) throw state.autoTlsError;
+                    return { peerId, handshakeMs: 400 };
+                },
+                ...overrides
+            });
+            const warnings = () => context.events.filter((event) => event.startsWith("warn:"));
+            return { ...context, state, warnings };
+        };
+
+        it("turns AutoTLS back on, with its listeners, on a node set up before it ran next to Caddy, restarting kubo once", async () => {
+            const { runtime, kuboRepoPath, dataPath, events } = await oldNode();
+            expect((await kuboConfig(kuboRepoPath)).AutoTLS.Enabled).toBe(false);
+            await runtime.runChecks();
+            const migrated = await kuboConfig(kuboRepoPath);
+            expect(migrated.AutoTLS.Enabled).toBe(true);
+            expect(migrated.Addresses.Swarm).toContain("/ip4/0.0.0.0/tcp/4001/tls/sni/*.libp2p.direct/ws");
+            expect((await readReachabilityConfig(dataPath))!.kuboEdits!.autoTls!.setTo).toBe(true);
+            expect(events.filter((event) => event === "restart kubo")).toHaveLength(1);
+            expect(events.some((event) => event.startsWith("log: Turned on kubo's AutoTLS") && event.includes("under libp2p.direct") && event.includes("setup --no-autotls"))).toBe(true);
+            await runtime.runChecks();
+            expect(events.filter((event) => event === "restart kubo")).toHaveLength(1);
+        });
+
+        // Review on #294: the old version left AutoTLS alone on a node without WSS, so one turned off there was the operator's doing.
+        it("leaves AutoTLS off, and remembers it, on a node without WSS whose operator had turned it off in kubo's config", async () => {
+            const context = await setup();
+            const { runtime, dataPath, kuboRepoPath, events } = context;
+            await fs.writeFile(path.join(kuboRepoPath, "config"), JSON.stringify({ Addresses: { Swarm: ["/ip4/0.0.0.0/tcp/4001"], AppendAnnounce: [] }, Swarm: {}, AutoTLS: { Enabled: false } }));
+            const { config } = await applyKuboConfig({ ...baseConfig({ mode: "webtransport-only", announce: [], publicIps: [], serveWss: false }), autoTls: false }, { dataPath, kuboRepoPath }, true);
+            // The old version kept no record of AutoTLS on such a node, and knew no opt-out.
+            const { autoTls: _optOut, kuboEdits, ...rest } = config;
+            const { autoTls: _record, ...editsWithoutAutoTls } = kuboEdits!;
+            await writeReachabilityConfig(dataPath, { ...rest, kuboEdits: editsWithoutAutoTls });
+            await runtime.runChecks();
+            const kubo = await kuboConfig(kuboRepoPath);
+            expect(kubo.AutoTLS.Enabled).toBe(false);
+            expect(kubo.Addresses.Swarm.some((entry: string) => entry.includes("/tls/sni/"))).toBe(false);
+            expect(events).not.toContain("restart kubo");
+            expect((await readReachabilityConfig(dataPath))!.autoTls).toBe(false);
+            expect(events.some((event) => event.includes("AutoTLS is turned off in kubo's config") && event.includes("setup --autotls"))).toBe(true);
+            // Nor does a later apply, as after an IP change, turn it on.
+            await applyKuboConfig((await readReachabilityConfig(dataPath))!, { dataPath, kuboRepoPath }, true);
+            expect((await kuboConfig(kuboRepoPath)).AutoTLS.Enabled).toBe(false);
+        });
+
+        // Review on #294: the migration log named libp2p.direct on a node with a forge of the operator's own.
+        it("names the configured forge when it turns AutoTLS on", async () => {
+            const { runtime, kuboRepoPath, events } = await oldNode();
+            const kubo = await kuboConfig(kuboRepoPath);
+            await fs.writeFile(path.join(kuboRepoPath, "config"), JSON.stringify({ ...kubo, AutoTLS: { ...kubo.AutoTLS, DomainSuffix: "forge.example" } }));
+            await runtime.runChecks();
+            const turnedOn = events.find((event) => event.startsWith("log: Turned on kubo's AutoTLS"))!;
+            expect(turnedOn).toContain("under forge.example");
+            expect(turnedOn).not.toContain("libp2p.direct");
+        });
+
+        it("leaves AutoTLS off on a node whose operator opted out", async () => {
+            const { runtime, kuboRepoPath, events } = await oldNode(true);
+            await runtime.runChecks();
+            expect((await kuboConfig(kuboRepoPath)).AutoTLS.Enabled).toBe(false);
+            expect(events).not.toContain("restart kubo");
+        });
+
+        it("records the AutoTLS address kubo announces, shows it in the mode, and keeps it while kubo reports none", async () => {
+            let announced = [`${autoTls}/p2p/${peerId}`, `/ip4/${V4}/tcp/4001/p2p/${peerId}`];
+            const { runtime, dataPath, events } = await autoTlsNode(baseConfig(), { kuboIdentity: async () => ({ peerId, addresses: announced }) });
+            await runtime.runChecks();
+            let config = (await readReachabilityConfig(dataPath))!;
+            expect(config.autoTlsAnnounce).toEqual([autoTls]);
+            expect(config.mode).toBe("ip+autotls");
+            expect(config.announce).toEqual([own]);
+            expect(events).toContain(`log: kubo announces the AutoTLS address ${autoTls}.`);
+            // kubo shows no AutoTLS address for a while after a restart.
+            announced = [];
+            await runtime.runChecks();
+            config = (await readReachabilityConfig(dataPath))!;
+            expect(config.autoTlsAnnounce).toEqual([autoTls]);
+            expect(events).not.toContain("restart kubo");
+        });
+
+        // Review on #294: nothing ever removed a stored address, so a node kept counting, dialing and warning about one kubo no longer had.
+        describe("an AutoTLS address kubo no longer has", () => {
+            const tracked = async (identity: () => { peerId: string; addresses: string[] } | undefined) => {
+                const context = await autoTlsNode(withAutoTls(), { kuboIdentity: async () => identity() });
+                const stored = async () => (await readReachabilityConfig(context.dataPath))!;
+                return { ...context, stored };
+            };
+            const DROPPED = "log: kubo no longer announces an AutoTLS address, so it is no longer counted as one of this node's WSS addresses.";
+
+            it("is dropped at once when the operator turned AutoTLS off in kubo's config", async () => {
+                const { runtime, kuboRepoPath, events, stored } = await tracked(() => ({ peerId, addresses: [] }));
+                const kubo = await kuboConfig(kuboRepoPath);
+                await fs.writeFile(path.join(kuboRepoPath, "config"), JSON.stringify({ ...kubo, AutoTLS: { ...kubo.AutoTLS, Enabled: false } }));
+                await runtime.runChecks();
+                expect((await stored()).autoTlsAnnounce).toBeUndefined();
+                expect((await stored()).mode).toBe("ip");
+                expect(events).toContain(DROPPED);
+            });
+
+            it("is dropped at once when kubo's config has no listener left to serve it on", async () => {
+                const { runtime, kuboRepoPath, stored } = await tracked(() => ({ peerId, addresses: [] }));
+                const kubo = await kuboConfig(kuboRepoPath);
+                kubo.Addresses.Swarm = kubo.Addresses.Swarm.filter((entry: string) => !entry.includes("/tls/sni/"));
+                await fs.writeFile(path.join(kuboRepoPath, "config"), JSON.stringify(kubo));
+                await runtime.runChecks();
+                expect((await stored()).autoTlsAnnounce).toBeUndefined();
+            });
+
+            it("is dropped after three checks in a row in which running kubo reported none, and comes back when kubo announces it again", async () => {
+                let addresses: string[] = [];
+                const { runtime, events, stored } = await tracked(() => ({ peerId, addresses }));
+                await runtime.runChecks();
+                await runtime.runChecks();
+                expect((await stored()).autoTlsAnnounce).toEqual([autoTls]);
+                await runtime.runChecks();
+                expect((await stored()).autoTlsAnnounce).toBeUndefined();
+                expect((await stored()).mode).toBe("ip");
+                expect(events.filter((event) => event === DROPPED)).toHaveLength(1);
+                addresses = [`${autoTls}/p2p/${peerId}`];
+                await runtime.runChecks();
+                expect((await stored()).autoTlsAnnounce).toEqual([autoTls]);
+                expect((await stored()).mode).toBe("ip+autotls");
+            });
+
+            it("is kept while kubo is down, and a check in which kubo announced it starts the count again", async () => {
+                let identity: { peerId: string; addresses: string[] } | undefined = undefined;
+                const { runtime, stored } = await tracked(() => identity);
+                for (let check = 0; check < 5; check++) await runtime.runChecks();
+                expect((await stored()).autoTlsAnnounce).toEqual([autoTls]);
+                for (const addresses of [[], [], [`${autoTls}/p2p/${peerId}`], [], []]) {
+                    identity = { peerId, addresses };
+                    await runtime.runChecks();
+                }
+                expect((await stored()).autoTlsAnnounce).toEqual([autoTls]);
+            });
+        });
+
+        // Review on #294: the check went on with the config it had read before, as if the node were still enabled.
+        it("stops the check when the node was disabled while kubo was being asked for its AutoTLS address", async () => {
+            let derivedAsked = 0;
+            let disable = async () => {};
+            const { runtime, dataPath, events } = await autoTlsNode(baseConfig(), {
+                kuboIdentity: async () => (await disable(), { peerId, addresses: [`${autoTls}/p2p/${peerId}`] }),
+                derivePublicIps: async () => (derivedAsked++, [V4])
+            });
+            disable = async () => writeReachabilityConfig(dataPath, { ...(await readReachabilityConfig(dataPath))!, enabled: false });
+            await runtime.runChecks();
+            const config = (await readReachabilityConfig(dataPath))!;
+            expect(config.enabled).toBe(false);
+            expect(config.autoTlsAnnounce).toBeUndefined();
+            expect(derivedAsked).toBe(0);
+            expect(events).not.toContain("restart kubo");
+        });
+
+        it("dials the AutoTLS address in the periodic check, like setup's own", async () => {
+            const dialed: string[] = [];
+            const { runtime, dataPath, warnings } = await watched(withAutoTls(), { dialAddress: async (address) => (dialed.push(address), { peerId, handshakeMs: 400 }) });
+            await runtime.runWssCheck();
+            expect(dialed.sort()).toEqual([`${autoTls}/p2p/${peerId}`, `${own}/p2p/${peerId}`].sort());
+            expect(Object.keys((await readReachabilityRuntimeStatus(dataPath))!.wssChecks!.addresses).sort()).toEqual([autoTls, own].sort());
+            expect(warnings()).toEqual([]);
+        });
+
+        it("says the forge is down only after two checks in a row, at most hourly, and keeps the address announced", async () => {
+            const { runtime, dataPath, state, warnings, events, advance } = await watched(withAutoTls());
+            state.autoTlsError = noRecord;
+            await runtime.runWssCheck();
+            expect(warnings()).toEqual([]);
+            advance(WSS_CHECK_INTERVAL_MS);
+            await runtime.runWssCheck();
+            expect(warnings()).toHaveLength(1);
+            expect(warnings()[0]).toContain(`The AutoTLS address ${autoTls} has stopped working`);
+            expect(warnings()[0]).toContain("libp2p.direct service");
+            expect(warnings()[0]).toContain(`Browsers still have ${own}`);
+            expect(warnings()[0]).toContain(STATUS_HINT);
+            advance(WSS_CHECK_INTERVAL_MS);
+            await runtime.runWssCheck();
+            expect(warnings()).toHaveLength(1);
+            advance(60 * 60_000);
+            await runtime.runWssCheck();
+            expect(warnings()).toHaveLength(2);
+            expect((await readReachabilityConfig(dataPath))!.autoTlsAnnounce).toEqual([autoTls]);
+            expect((await readReachabilityRuntimeStatus(dataPath))!.wssChecks!.addresses[autoTls]!.lastProblemAt).toBeDefined();
+            state.autoTlsError = undefined;
+            advance(WSS_CHECK_INTERVAL_MS);
+            await runtime.runWssCheck();
+            expect(events).toContain(`log: ${autoTls} completes a handshake in time again (400 ms).`);
+        });
+
+        // Review on #294: what browsers still have is what works now, AutoTLS's other address included, not what is on record.
+        it("names the addresses that still work when the forge fails one AutoTLS address", async () => {
+            const autoTlsV6 = "/dns6/2606-4700--1.k51qzi5uqu5dtestpeer.libp2p.direct/tcp/4001/tls/ws";
+            const { runtime, state, warnings, advance } = await watched(withAutoTls({ mode: "autotls", announce: [], publicIps: [], serveWss: false, autoTlsAnnounce: [autoTls, autoTlsV6] }), {
+                resolveDomain: async () => ({ v4: [V4], v6: [V6] }),
+                treatAsPublic: [V6]
+            });
+            state.autoTlsError = noRecord;
+            await runtime.runWssCheck();
+            advance(WSS_CHECK_INTERVAL_MS);
+            await runtime.runWssCheck();
+            expect(warnings()).toHaveLength(1);
+            expect(warnings()[0]).toContain(`Browsers still have ${autoTlsV6}`);
+        });
+
+        it("does not blame the forge for one failed check between two that worked", async () => {
+            const { runtime, state, warnings, advance } = await watched(withAutoTls());
+            for (const error of [noRecord, undefined, noRecord]) {
+                state.autoTlsError = error;
+                await runtime.runWssCheck();
+                advance(WSS_CHECK_INTERVAL_MS);
+            }
+            expect(warnings()).toEqual([]);
+        });
+
+        it("names setup when the forge is down and AutoTLS was the node's only WSS address", async () => {
+            const { runtime, state, warnings, advance } = await watched(withAutoTls({ mode: "autotls", announce: [], publicIps: [], serveWss: false }));
+            state.autoTlsError = new Error("certificate has expired");
+            await runtime.runWssCheck();
+            advance(WSS_CHECK_INTERVAL_MS);
+            await runtime.runWssCheck();
+            expect(warnings()).toHaveLength(1);
+            expect(warnings()[0]).toContain("This node has no other working WSS address");
+            expect(warnings()[0]).toContain("bitsocial reachability setup");
+        });
+
+        it("reports a failure that does not point at the forge as it does for any address, at once", async () => {
+            const { runtime, state, warnings } = await watched(withAutoTls(), { localIps: [V4] });
+            state.autoTlsError = new Error("connection refused");
+            await runtime.runWssCheck();
+            expect(warnings()).toHaveLength(1);
+            expect(warnings()[0]).toContain(`the handshake through ${autoTls} failed (connection refused)`);
+        });
+
+        it("warns when the AutoTLS certificate has under 14 days left, which means renewal is failing, at most hourly", async () => {
+            const { runtime, kuboRepoPath, warnings, advance } = await watched(withAutoTls(), { derivePublicIps: async () => [V4] });
+            const name = "wildcard_.k51qzi5uqu5dtestpeer.libp2p.direct";
+            const directory = path.join(kuboRepoPath, "p2p-forge-certs", "certificates", "acme-v02.api.letsencrypt.org-directory", name);
+            await fs.mkdir(directory, { recursive: true });
+            await fs.writeFile(path.join(directory, `${name}.crt`), AUTOTLS_CERTIFICATE_EXPIRING_2126);
+            // 38 days left: kubo has not even tried to renew yet.
+            advance(Date.parse("2126-09-01T00:00:00Z") - Date.parse("2026-11-02T00:00:00Z"));
+            await runtime.runChecks();
+            expect(warnings()).toEqual([]);
+            advance(29 * 24 * 60 * 60_000);
+            await runtime.runChecks();
+            await runtime.runChecks();
+            expect(warnings()).toHaveLength(1);
+            expect(warnings()[0]).toContain("The AutoTLS certificate for *.k51qzi5uqu5dtestpeer.libp2p.direct has 9 days left");
+            expect(warnings()[0]).toContain("renewal is failing");
+        });
+    });
 });
+
+// A wildcard name under libp2p.direct, as kubo's AutoTLS holds, valid until 2126-10-09.
+const AUTOTLS_CERTIFICATE_EXPIRING_2126 = `-----BEGIN CERTIFICATE-----
+MIIBwjCCAWigAwIBAgIUDpjfxa+TfvfwEzL+zjH3t5ag6hMwCgYIKoZIzj0EAwIw
+HDEaMBgGA1UEAwwRcmVhY2hhYmlsaXR5LXRlc3QwIBcNMjYxMTAyMDAwMDAwWhgP
+MjEyNjEwMDkwMDAwMDBaMBwxGjAYBgNVBAMMEXJlYWNoYWJpbGl0eS10ZXN0MFkw
+EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEAy1Oh6mOMwm1r0XNxICLPGdeo20OUnpK
+eJW+jbKwH4LesUfycbFSUjTeKsX43m0ubGHL4LPKiF0oOUfpvJD6sKOBhTCBgjAd
+BgNVHQ4EFgQUGz7Vi0OMHzoomY/L16pVwALwGWQwHwYDVR0jBBgwFoAUGz7Vi0OM
+HzoomY/L16pVwALwGWQwDwYDVR0TAQH/BAUwAwEB/zAvBgNVHREEKDAmgiQqLms1
+MXF6aTV1cXU1ZHRlc3RwZWVyLmxpYnAycC5kaXJlY3QwCgYIKoZIzj0EAwIDSAAw
+RQIgBPRC/l1zE08rEuVwUG7V/A6rSa+ggspvbf0eEnCmPcECIQCy7BI3o8Ev8fSb
+7Ef8Vj+bM8fOudCl7UCzPPnpGO4Upg==
+-----END CERTIFICATE-----
+`;
 
 const CERTIFICATE_EXPIRING_2126 = `-----BEGIN CERTIFICATE-----
 MIIBwTCCAWigAwIBAgIULCKX6LXG4To/wQObUkjGcK75nXswCgYIKoZIzj0EAwIw

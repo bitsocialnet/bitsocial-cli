@@ -52,7 +52,8 @@ import {
     windowsFirewallGuidance
 } from "./guidance.js";
 import { formatCheck, type ReachabilityCheck } from "./checks.js";
-import { localWsSwarmAddress, planKuboConfig } from "./kubo-config.js";
+import { autoTlsAddressesOf } from "./autotls.js";
+import { autoTlsDomainSuffix, localWsSwarmAddress, planKuboConfig } from "./kubo-config.js";
 import { discoverNatRouter, type NatRouter } from "./nat.js";
 import { BROWSER_DIAL_TIMEOUT_MS, dialWithLibp2p, formatSeconds, SLOW_HANDSHAKE_MS } from "./libp2p-dial.js";
 import { caddyDataDir, clearReachabilityDeclined, isSameCertificateName, readReachabilityConfig, reachabilityDir, writeJsonAtomic, writeReachabilityConfig, type ReachabilityConfig, type ReachabilityMode } from "./state.js";
@@ -74,8 +75,10 @@ export interface SetupOptions {
     domain?: string;
     announce?: string;
     force?: boolean;
+    // False opts out of AutoTLS, true opts back in. Left out, a rerun keeps the stored choice, which starts as on.
+    autoTls?: boolean;
     // Set only by tests, through the BITSOCIAL_TEST_REACHABILITY_* environment variables.
-    overrides?: { acmeDirectory?: string; acmeTrustedRootsPath?: string; publicIps?: string[]; httpsPort?: number; httpPort?: number; wsPort?: number };
+    overrides?: { acmeDirectory?: string; acmeTrustedRootsPath?: string; publicIps?: string[]; httpsPort?: number; httpPort?: number; wsPort?: number; autoTlsWaitMs?: number };
 }
 
 export interface SetupDependencies {
@@ -102,6 +105,10 @@ export interface SetupDependencies {
     certificateTimeoutMs?: number;
     // How long to wait between attempts to dial an --announce address. Tests shorten it.
     announceRetryMs?: number;
+    // How long to wait for kubo to announce its AutoTLS address, and how often to look. Tests shorten both.
+    autoTlsWaitMs?: number;
+    autoTlsPollMs?: number;
+    kuboIdentity?: () => Promise<{ peerId: string; addresses: string[] } | undefined>;
 }
 
 export const realSetupDependencies = (): Pick<SetupDependencies, "discoverRouter" | "probePort" | "findHolder" | "publicIpsFromInterfaces" | "lanIpv4" | "ensureCaddy" | "resolveDomain" | "dial"> => ({
@@ -146,8 +153,8 @@ export function chooseAcmeDirectory(options: Pick<SetupOptions, "staging" | "ove
 
 const announceForIp = (ip: string, httpsPort: number) => `/${net.isIPv6(ip) ? "ip6" : "ip4"}/${ip}/tcp/${httpsPort}/tls/ws`;
 
-export function deriveMode(parts: { ip: boolean; domain: boolean; proxy: boolean }): ReachabilityMode {
-    const enabled = [parts.ip && "ip", parts.domain && "domain", parts.proxy && "reverse-proxy"].filter(Boolean);
+export function deriveMode(parts: { ip: boolean; domain: boolean; proxy: boolean; autoTls?: boolean }): ReachabilityMode {
+    const enabled = [parts.ip && "ip", parts.domain && "domain", parts.proxy && "reverse-proxy", parts.autoTls && "autotls"].filter(Boolean);
     return (enabled.join("+") || "webtransport-only") as ReachabilityMode;
 }
 
@@ -156,13 +163,14 @@ export function deriveMode(parts: { ip: boolean; domain: boolean; proxy: boolean
 // certificate cannot be seen from it. Setup gives the name a site in the Caddyfile only when it did, and the
 // daemon keeps that site while the name is dropped, so `domainServedHere` (from the Caddyfile) decides. The stored
 // mode would not do: dropping the address takes `domain` out of it. Without a Caddyfile, the stored mode decides.
-export function modeForAnnounced(config: Pick<ReachabilityConfig, "mode" | "announce" | "externalAnnounce" | "domain">, domainServedHere?: boolean): ReachabilityMode {
+export function modeForAnnounced(config: Pick<ReachabilityConfig, "mode" | "announce" | "externalAnnounce" | "domain" | "autoTlsAnnounce">, domainServedHere?: boolean): ReachabilityMode {
     const external = config.externalAnnounce ?? [];
     const domainAddresses = config.announce.filter((address) => config.domain !== undefined && address.match(/^\/dns[46]?\/([^/]+)\//)?.[1] === config.domain);
     return deriveMode({
         ip: config.announce.some((address) => /^\/ip[46]\//.test(address) && !external.includes(address)),
         domain: domainAddresses.some((address) => !external.includes(address)) || (domainAddresses.length > 0 && (domainServedHere ?? config.mode.split("+").includes("domain"))),
-        proxy: config.announce.some((address) => external.includes(address))
+        proxy: config.announce.some((address) => external.includes(address)),
+        autoTls: (config.autoTlsAnnounce ?? []).length > 0
     });
 }
 
@@ -235,7 +243,45 @@ export async function discoverPublicIps(
     return { publicIps: [...ips], ...(router ? { router } : {}), refused, sawCgnat };
 }
 
+const CHANGED_MEANWHILE = "The reachability config changed while setup was running, so this run left it as it is now. Run setup again to apply it.";
 const BIND_DENIED_REASON = "Caddy has no permission to bind TCP 443";
+// Asked before anything has dialed the address, so it says what is known: kubo announces it.
+const autoTlsAlreadyAnnounced = (forge: string) =>
+    `kubo already announces an AutoTLS address, which setup verifies further on. If it works, this step is optional: a second address on this machine's own IP only adds redundancy, for when the ${forge} service AutoTLS depends on is down.`;
+const autoTlsWorksHint = (forge: string, how: string) =>
+    `AutoTLS is working, so browsers can reach this node over WSS. A second WSS address on this machine's own IP is optional and only adds redundancy, for when the ${forge} service AutoTLS depends on is down. ${how}`;
+
+// kubo announces its AutoTLS address by itself once it holds the certificate, which took under 20 seconds on a public
+// host (#227) and never comes behind NAT. Each address found is checked with a real handshake, as --announce is.
+async function waitForAutoTls(
+    domainSuffix: string,
+    options: SetupOptions,
+    deps: SetupDependencies
+): Promise<{ announced: string[]; verified: string[] } | undefined> {
+    const identity = deps.kuboIdentity ?? (() => kuboIdentity(options.kuboRpcUrl));
+    const waitMs = options.overrides?.autoTlsWaitMs ?? deps.autoTlsWaitMs ?? 60_000;
+    const deadline = Date.now() + waitMs;
+    let found = await identity();
+    if (!found) return undefined;
+    let announced = autoTlsAddressesOf(found.addresses, domainSuffix);
+    if (announced.length === 0 && waitMs > 0) deps.log("Waiting up to a minute for kubo to get its AutoTLS certificate.");
+    while (announced.length === 0 && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, deps.autoTlsPollMs ?? 2000));
+        found = (await identity()) ?? found;
+        announced = autoTlsAddressesOf(found.addresses, domainSuffix);
+    }
+    const verified: string[] = [];
+    for (const address of announced) {
+        try {
+            const { handshakeMs } = await deps.dial(`${address}/p2p/${found.peerId}`);
+            verified.push(address);
+            deps.log(`Verified the AutoTLS address ${address} with a libp2p handshake${handshakeMs === undefined ? "" : ` that took ${formatSeconds(handshakeMs)}`}.`);
+        } catch (error) {
+            deps.warn(`kubo announces the AutoTLS address ${address}, but a handshake from this machine failed (${(error as Error).message}). The daemon keeps checking it. See: bitsocial reachability status`);
+        }
+    }
+    return { announced, verified };
+}
 // Requirements that only matter to a certificate of our own.
 const isOwnCertificateCheck = (check: ReachabilityCheck) => check.id === "tcp-443" || check.id === "tcp-80" || (check.id === "firewall" && !check.detail.includes("UDP 443"));
 
@@ -245,7 +291,9 @@ async function issueCertificates(
     names: string[],
     caChanged: boolean,
     options: SetupOptions,
-    deps: SetupDependencies
+    deps: SetupDependencies,
+    // The forge of the AutoTLS address kubo already announces, if it does. A certificate of our own is then a second address and not the only one.
+    autoTlsForge?: string
 ): Promise<{ issued: string[]; failure?: string; bindDenied?: { guidance: string; declined: boolean } }> {
     const binaryPath = await deps.ensureCaddy(options.dataPath);
     const caddyfile = generateCaddyfile(spec);
@@ -297,7 +345,8 @@ async function issueCertificates(
         // The caller decides what a denial costs: nothing for an --announce address, which something else serves (#260).
         const denied = (declined: boolean) => ({ issued: [], failure: BIND_DENIED_REASON, bindDenied: { guidance, declined } });
         if (options.announce || deps.inContainer || !deps.confirm || !deps.runSudoSetcap || deps.platform !== "linux") return denied(false);
-        if (!(await deps.confirm(`Caddy needs permission to bind port 443. Run: ${setcapCommand(binaryPath)} ?`))) return denied(true);
+        const optional = autoTlsForge ? `${autoTlsAlreadyAnnounced(autoTlsForge)} ` : "";
+        if (!(await deps.confirm(`${optional}Caddy needs permission to bind port 443. Run: ${setcapCommand(binaryPath)} ?`))) return denied(true);
         if (!(await deps.runSudoSetcap(binaryPath))) return denied(false);
     }
 }
@@ -305,11 +354,12 @@ async function issueCertificates(
 export async function applyKuboConfig(
     config: ReachabilityConfig,
     options: Pick<SetupOptions, "kuboRepoPath" | "dataPath">,
-    enabled: boolean
+    enabled: boolean,
+    planOptions: Parameters<typeof planKuboConfig>[3] = {}
 ): Promise<{ config: ReachabilityConfig; kuboConfigChanged: boolean }> {
     const configPath = path.join(options.kuboRepoPath, "config");
     const current = JSON.parse(await fs.readFile(configPath, "utf-8"));
-    const { kuboConfig, kuboEdits } = planKuboConfig(current, config, enabled);
+    const { kuboConfig, kuboEdits } = planKuboConfig(current, config, enabled, planOptions);
     const kuboConfigChanged = JSON.stringify(kuboConfig) !== JSON.stringify(current);
     if (kuboConfigChanged) await writeJsonAtomic(configPath, kuboConfig);
     const next: ReachabilityConfig = { ...config, enabled };
@@ -380,6 +430,19 @@ export async function runReachabilitySetup(options: SetupOptions, deps: SetupDep
     }
 
     const previous = await readReachabilityConfig(options.dataPath);
+    const autoTlsOptedOut = options.autoTls === undefined ? previous?.autoTls === false : !options.autoTls;
+    // --autotls is the operator asking for it, which outranks an AutoTLS.Enabled they set by hand earlier. A plain rerun keeps that.
+    const planOptions = { forceAutoTls: options.autoTls === true };
+    // pkc-js may be rewriting this file, so a parse error is as possible as a missing file.
+    const kuboConfigFile = await fs
+        .readFile(path.join(options.kuboRepoPath, "config"), "utf-8")
+        .then((text) => JSON.parse(text))
+        .catch(() => undefined);
+    const forgeSuffix = autoTlsDomainSuffix(kuboConfigFile);
+    // What kubo announces before this run changes anything. A fresh repo has AutoTLS on, so a public node often has its address already.
+    // While kubo is not running there is nobody to ask, and the address on record stays, as it does in the daemon.
+    const identityAtStart = autoTlsOptedOut ? undefined : await (deps.kuboIdentity ?? (() => kuboIdentity(options.kuboRpcUrl)))();
+    let autoTlsAnnounce = autoTlsOptedOut ? [] : identityAtStart ? autoTlsAddressesOf(identityAtStart.addresses, forgeSuffix) : (previous?.autoTlsAnnounce ?? []);
     const httpsPort = options.overrides?.httpsPort ?? 443;
     const wsPort = previous?.wsPort ?? options.overrides?.wsPort ?? (await chooseWsPort(previous, options.kuboRepoPath));
     const caddyAdminPort = await chooseAdminPort(previous, options.dataPath);
@@ -467,18 +530,32 @@ export async function runReachabilitySetup(options: SetupOptions, deps: SetupDep
         ...(options.overrides?.httpPort ? { httpPort: options.overrides.httpPort } : {}),
         ...(options.overrides?.acmeTrustedRootsPath ? { acmeTrustedRootsPath: options.overrides.acmeTrustedRootsPath } : {})
     };
-    const keepServing = (served: ReachabilityConfig, reason: string): ReachabilityConfig => {
+    const keepServing = async (served: ReachabilityConfig, reason: string): Promise<ReachabilityConfig> => {
         const message = `${reason}, so nothing changed and this node still announces ${served.announce.join(", ")}.`;
         if (options.announce) throw new SetupRefusedError(message);
         deps.warn(message);
-        return served;
+        // A choice about AutoTLS made on this run needs none of what failed, so it is applied all the same. --autotls
+        // is applied even when it was the stored choice already, since it also undoes an AutoTLS.Enabled set by hand.
+        if (options.autoTls === undefined || ((served.autoTls === false) === autoTlsOptedOut && !planOptions.forceAutoTls)) return served;
+        // Issuing certificates can take 90 s. An operator may have run disable or another setup during it, which must stand.
+        const latest = await readReachabilityConfig(options.dataPath);
+        if (JSON.stringify(latest) !== JSON.stringify(served)) {
+            deps.log(CHANGED_MEANWHILE);
+            return latest ?? served;
+        }
+        const { autoTls: _choice, autoTlsAnnounce: storedAutoTls, ...rest } = served;
+        const chosen: ReachabilityConfig = { ...rest, ...(autoTlsOptedOut ? { autoTls: false } : storedAutoTls ? { autoTlsAnnounce: storedAutoTls } : {}) };
+        const next = await applyKuboConfig({ ...chosen, mode: modeForAnnounced(chosen) }, options, true, planOptions);
+        await restartAndVerifyKubo(next.config, next.kuboConfigChanged, options, deps);
+        deps.log(autoTlsOptedOut ? "AutoTLS is now off for this node." : "AutoTLS is now on for this node.");
+        return next.config;
     };
     // A router not answering says nothing about the address. Storing no IPs would also stop the daemon looking for them.
     if (servedByUs && publicIps.length === 0 && certificateNames.length === 0 && !portBusy) return keepServing(servedByUs, "No public address was found");
     if (certificateNames.length > 0) {
         deps.log(ACME_NOTICE);
         const previousCaddyfile = await fs.readFile(caddyfilePath(options.dataPath), "utf-8").catch(() => undefined);
-        const result = await issueCertificates(spec, certificateNames, previous !== undefined && previous.acmeDirectory !== acmeDirectory, options, deps);
+        const result = await issueCertificates(spec, certificateNames, previous !== undefined && previous.acmeDirectory !== acmeDirectory, options, deps, autoTlsAnnounce.length > 0 ? forgeSuffix : undefined);
         issued = result.issued;
         failure = result.failure;
         bindDenied = result.bindDenied;
@@ -507,8 +584,8 @@ export async function runReachabilitySetup(options: SetupOptions, deps: SetupDep
     if (issuedIps.length > 0 && !publicIps.some((ip) => net.isIPv6(ip))) deps.log(NO_IPV6_HINT);
     if (deps.platform === "win32" && issued.length > 0) deps.log(windowsFirewallGuidance());
 
-    // WSS needs kubo's loopback listener, the filter removal and AutoTLS off. Without something to terminate it,
-    // or an operator who said they are setting that up, those edits would cost something and buy nothing.
+    // WSS through Caddy or a proxy needs kubo's loopback listener and the filter removal. Without something to terminate
+    // it, or an operator who said they are setting that up, those edits would cost something and buy nothing.
     const wantsWss = (externalAnnounce: string[]) => issued.length > 0 || externalAnnounce.length > 0 || keepsStaleSite || holdsRecoveredName || (portBusy && domain !== undefined && domainUsable);
 
     const buildConfig = (externalAnnounce: string[], serveWss: boolean): ReachabilityConfig => {
@@ -525,7 +602,7 @@ export async function runReachabilitySetup(options: SetupOptions, deps: SetupDep
         return {
             version: 1,
             enabled: true,
-            mode: deriveMode({ ip: issuedIps.length > 0, domain: domainIssued, proxy: externalAnnounce.length > 0 }),
+            mode: deriveMode({ ip: issuedIps.length > 0, domain: domainIssued, proxy: externalAnnounce.length > 0, autoTls: autoTlsAnnounce.length > 0 }),
             wsPort,
             announce,
             ...(serveWss ? {} : { serveWss: false }),
@@ -534,6 +611,8 @@ export async function runReachabilitySetup(options: SetupOptions, deps: SetupDep
             ...(domain && force ? { domainForced: true } : {}),
             ...(externalAnnounce.length > 0 ? { externalAnnounce } : {}),
             ...(stillDropped.length > 0 ? { droppedAnnounce: stillDropped } : {}),
+            ...(autoTlsOptedOut ? { autoTls: false } : {}),
+            ...(autoTlsAnnounce.length > 0 ? { autoTlsAnnounce } : {}),
             staging: options.staging,
             acmeDirectory,
             caddyAdminPort,
@@ -547,9 +626,7 @@ export async function runReachabilitySetup(options: SetupOptions, deps: SetupDep
     let externalAnnounce = previous?.externalAnnounce ?? [];
     let applied = await applyKuboConfig(
         { ...buildConfig(externalAnnounce, wantsWss(externalAnnounce) || options.announce !== undefined), ...(previous?.kuboEdits ? { kuboEdits: previous.kuboEdits } : {}) },
-        options,
-        true
-    );
+        options, true, planOptions);
     // The config is the decision now. A decline left behind would only show up again after a purge.
     await clearReachabilityDeclined(options.dataPath);
     await restartAndVerifyKubo(applied.config, applied.kuboConfigChanged, options, deps);
@@ -565,9 +642,7 @@ export async function runReachabilitySetup(options: SetupOptions, deps: SetupDep
             // Back to how it was before this attempt, so a failed try does not cost AutoTLS or the filter.
             applied = await applyKuboConfig(
                 { ...buildConfig(externalAnnounce, wantsWss(externalAnnounce)), ...(applied.config.kuboEdits ? { kuboEdits: applied.config.kuboEdits } : {}) },
-                options,
-                true
-            );
+                options, true, planOptions);
             await restartAndVerifyKubo(applied.config, applied.kuboConfigChanged, options, deps);
             throw new SetupRefusedError(`Could not complete a libp2p handshake with this node through ${options.announce}, so it was not announced: ${(error as Error).message}`);
         }
@@ -579,14 +654,41 @@ export async function runReachabilitySetup(options: SetupOptions, deps: SetupDep
         if (handshakeMs !== undefined && handshakeMs >= SLOW_HANDSHAKE_MS)
             deps.warn(`The handshake through ${options.announce} took ${formatSeconds(handshakeMs)}, and browsers give up on an address after ${formatSeconds(BROWSER_DIAL_TIMEOUT_MS)}, so some may fail to connect. Check it again with: bitsocial reachability status`);
         externalAnnounce = [...new Set([...externalAnnounce, options.announce])];
-        applied = await applyKuboConfig({ ...buildConfig(externalAnnounce, true), ...(applied.config.kuboEdits ? { kuboEdits: applied.config.kuboEdits } : {}) }, options, true);
+        applied = await applyKuboConfig({ ...buildConfig(externalAnnounce, true), ...(applied.config.kuboEdits ? { kuboEdits: applied.config.kuboEdits } : {}) }, options, true, planOptions);
         await restartAndVerifyKubo(applied.config, applied.kuboConfigChanged, options, deps);
+    }
+    // AutoTLS registers only on an address the internet reaches, so with none found there is nothing to wait for.
+    let autoTlsVerified = false;
+    if (!autoTlsOptedOut && publicIps.length > 0) {
+        const autoTls = await waitForAutoTls(forgeSuffix, options, deps);
+        if (autoTls) {
+            autoTlsVerified = autoTls.verified.length > 0;
+            if (autoTls.announced.length === 0)
+                deps.log("kubo has no AutoTLS address yet. It can take some minutes, and never comes if the internet cannot reach kubo's swarm port. The daemon reports it when it arrives, and so does: bitsocial reachability status");
+            // The wait can take a minute. An operator may have run disable during it, which must stand, whether or not
+            // there is anything to write.
+            const latest = await readReachabilityConfig(options.dataPath);
+            if (latest && !latest.enabled) {
+                deps.log("Reachability was disabled while setup was running, so it stays off. To turn it on, run: bitsocial reachability enable");
+                return latest;
+            }
+            // Another setup run that finished meanwhile wrote choices this run does not know.
+            if (latest && JSON.stringify(latest) !== JSON.stringify(applied.config)) {
+                deps.log(CHANGED_MEANWHILE);
+                return latest;
+            }
+            if (autoTls.announced.join() !== autoTlsAnnounce.join()) {
+                autoTlsAnnounce = autoTls.announced;
+                // Only config.json changes: kubo announces these itself.
+                applied = await applyKuboConfig({ ...buildConfig(externalAnnounce, applied.config.serveWss !== false), ...(applied.config.kuboEdits ? { kuboEdits: applied.config.kuboEdits } : {}) }, options, true, planOptions);
+            }
+        }
     }
     const { config } = applied;
 
     if (config.announce.length > 0) {
         deps.log("Announced browser addresses:");
-        for (const address of config.announce) deps.log(`  ${address}`);
+        for (const address of [...config.announce, ...(config.autoTlsAnnounce ?? [])]) deps.log(`  ${address}`);
         const testHost = issuedIps[0] ?? (domainIssued ? domain : undefined);
         if (testHost) deps.log(testCommandHint(testHost, httpsPort));
         const proxiedHint = options.announce ? proxiedAddressTestHint(options.announce) : undefined;
@@ -595,6 +697,24 @@ export async function runReachabilitySetup(options: SetupOptions, deps: SetupDep
         if (bindDenied && !options.announce) deps.warn(`This node got no certificate of its own: ${failure}.\n${bindDenied.guidance}`);
         if (skipsOwnCertificates && publicIps.length > 0 && !portBusy)
             deps.log(`This run only announced the address you passed. To also serve WSS on this machine's own ${publicIps.join(", ")}, run: bitsocial reachability setup`);
+        return config;
+    }
+
+    // AutoTLS alone is a WSS address, so nothing below is a problem any more: each becomes a way to add a second address.
+    if (autoTlsVerified) {
+        deps.log("Announced browser addresses:");
+        for (const address of config.autoTlsAnnounce ?? []) deps.log(`  ${address}`);
+        if (portBusy && domain && domainUsable) {
+            deps.log(autoTlsWorksHint(forgeSuffix, "To add it through the server holding TCP 443:"));
+            deps.log(reverseProxySnippet(holder, domain, wsPort));
+        } else if (bindDenied) {
+            deps.log(autoTlsWorksHint(forgeSuffix, `To add it, give Caddy permission to bind TCP 443 and run setup again:\n${bindDenied.guidance}`));
+        } else if (portBusy) {
+            deps.log(autoTlsWorksHint(forgeSuffix, "To add it through the program holding TCP 443:"));
+            deps.log(existingServerGuidance(holder, publicIps.find((ip) => net.isIPv4(ip)) ?? publicIps[0]!, wsPort, httpsPort));
+        } else {
+            deps.log(autoTlsWorksHint(forgeSuffix, `This run could not add it: ${failure ?? "Let's Encrypt could not reach this machine on TCP 80 or 443"}.`));
+        }
         return config;
     }
 

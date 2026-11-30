@@ -8,7 +8,8 @@ import { readReachabilityConfig, readReachabilityStatus, type ReachabilityStatus
 import { funnelIngressCheck, type FunnelIngressReport } from "../../../reachability/tailscale.js";
 import { autonatEvidence, browserAddressCheck, checkWssAddresses, formatPeriodicWssCheck, wssHandshakeCheck, type UnmanagedAddress } from "../../../reachability/unmanaged.js";
 import { connectivityVerdict, formatConnectivity, type Connectivity } from "../../../reachability/verdict.js";
-import { resolveKuboRpcUrl } from "../../../util.js";
+import { configuredForge, readAutoTlsCertificates } from "../../../reachability/autotls.js";
+import { resolveKuboRepoPath, resolveKuboRpcUrl } from "../../../util.js";
 
 const DECLINED_STATUS_LINE = "Reachability: declined. To turn it on, run: bitsocial reachability setup";
 const NOT_CONFIGURED_STATUS_LINE = "Reachability: not configured. To add WSS, run: bitsocial reachability setup";
@@ -35,6 +36,11 @@ export default class Status extends Command {
         const dataPath = flags["pkcOptions.dataPath"] || defaults.PKC_DATA_PATH;
         const status = await readReachabilityStatus(dataPath);
         const config = await readReachabilityConfig(dataPath);
+        // kubo holds its AutoTLS certificate itself. Only the newest counts: it keeps the one it replaced until that expires.
+        if (config?.enabled && status.autoTlsAddresses.length > 0) {
+            const autoTlsCertificate = (await readAutoTlsCertificates(resolveKuboRepoPath(dataPath))).at(-1);
+            if (autoTlsCertificate) status.certificates.push(autoTlsCertificate);
+        }
         const override = process.env["BITSOCIAL_TEST_REACHABILITY_PUBLIC_IPS"];
         const testHttpsPort = Number(process.env["BITSOCIAL_TEST_REACHABILITY_HTTPS_PORT"]);
         const httpsPort = config?.httpsPort ?? (testHttpsPort || undefined);
@@ -57,7 +63,8 @@ export default class Status extends Command {
         // A handshake with each WSS address kubo announces, setup's own included. A disabled node's Caddy is off on purpose,
         // so its addresses are skipped, but any other stays: disable restores AutoTLS, which may announce one of its own.
         const wssDisabled = status.configured && !status.enabled;
-        const servesWss = config !== undefined && config.serveWss !== false && config.announce.length > 0;
+        // Through Caddy or a proxy, or kubo's own AutoTLS address, which needs neither.
+        const servesWss = config !== undefined && ((config.serveWss !== false && config.announce.length > 0) || (config.autoTlsAnnounce ?? []).length > 0);
         // A setup without WSS gets "run setup to add WSS" even while disabled, since enable would restore it without WSS.
         const setupWss = status.configured && servesWss ? (wssDisabled ? ("disabled" as const) : ("enabled" as const)) : undefined;
         const setupAddresses = wssDisabled ? (config?.announce ?? []) : [];
@@ -80,6 +87,7 @@ export default class Status extends Command {
                   tcp443: facts.tcp443,
                   hasPublicAddress: hasPublicAddressEvidence(facts, config.announce),
                   forcedDomain: config.domain !== undefined && config.domainForced === true,
+                  // An AutoTLS address is one too, and kubo-announce does not cover it, since kubo announces it without being told to.
                   otherWssWorks: wssAddresses.some(({ status }) => status === "ok"),
                   droppedName: (config.droppedAnnounce ?? []).length > 0
               })
@@ -131,8 +139,11 @@ export default class Status extends Command {
         this.log(`Enabled: ${status.enabled ? "yes" : "no"}`);
         this.log(`Mode: ${status.mode}${status.staging ? " (Let's Encrypt staging)" : ""}`);
         if (status.domain) this.log(`Domain: ${status.domain}`);
-        this.log(`Announced addresses: ${status.addresses.length > 0 ? "" : "none"}`);
+        this.log(`Announced addresses: ${status.addresses.length + status.autoTlsAddresses.length > 0 ? "" : "none"}`);
         for (const address of status.addresses) this.log(`  ${address}`);
+        // From kubo's config and not from the certificate, which may not be there yet.
+        const forge = status.autoTlsAddresses.length > 0 ? await configuredForge(resolveKuboRepoPath(dataPath)) : "";
+        for (const address of status.autoTlsAddresses) this.log(`  ${address} (AutoTLS, depends on ${forge})`);
         this.log(`Certificates: ${status.certificates.length > 0 ? "" : "none"}`);
         for (const certificate of status.certificates)
             this.log(`  ${certificate.names.join(", ")}: expires ${certificate.notAfter} (${certificate.hoursLeft} h left)`);

@@ -266,6 +266,18 @@ describe("evaluateChecks", () => {
         expect(check(evaluateChecks(facts({ enabled: true, daemonRunning: true, wsPort: 4002, kuboListen: ["/ip4/127.0.0.1/tcp/4002/ws"] })), "kubo-ws")!.status).toBe("ok");
     });
 
+    // Review on #294: kubo renews its AutoTLS certificate through the forge, about 30 days ahead, and TCP 80 and 443 have no part in it.
+    it("warns about an AutoTLS certificate from 14 days left, and points at the forge and not at TCP 80 or 443", () => {
+        const autoTls = (hoursLeft: number) => [{ issuer: "x", names: ["*.peer.libp2p.direct"], notAfter: "x", hoursLeft, autoTls: true as const }];
+        expect(check(evaluateChecks(facts({ enabled: true, certificates: autoTls(15 * 24) })), "certificate")).toBeUndefined();
+        const warned = check(evaluateChecks(facts({ enabled: true, certificates: autoTls(5) })), "certificate")!;
+        expect(warned.status).toBe("warn");
+        expect(warned.detail).toContain("AutoTLS certificate");
+        expect(warned.fix).toContain("libp2p.direct");
+        expect(warned.fix).not.toContain("TCP 80");
+        expect(check(evaluateChecks(facts({ enabled: true, certificates: autoTls(13 * 24) })), "certificate")!.detail).toContain("13 days left");
+    });
+
     it("warns about a certificate near expiry", () => {
         const certificates = [{ issuer: "x", names: ["93.184.216.34"], notAfter: "x", hoursLeft: 5 }];
         expect(check(evaluateChecks(facts({ enabled: true, certificates })), "certificate")!.status).toBe("warn");

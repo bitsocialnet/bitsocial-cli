@@ -1,3 +1,4 @@
+import { autoTlsCertificateFix, autoTlsCertificateFinding, isAutoTlsCertificateExpiring } from "./autotls.js";
 import { execFile } from "child_process";
 import dgram from "dgram";
 import { promises as fs } from "fs";
@@ -302,7 +303,9 @@ export function evaluateChecks(facts: CheckFacts): ReachabilityCheck[] {
         const announceCheck = kuboAnnounceCheck(facts);
         if (announceCheck) checks.push(announceCheck);
         for (const certificate of facts.certificates)
-            if (certificate.hoursLeft < 24)
+            if (certificate.autoTls) {
+                if (isAutoTlsCertificateExpiring(certificate)) checks.push({ id: "certificate", status: "warn", detail: autoTlsCertificateFinding(certificate), fix: autoTlsCertificateFix(certificate) });
+            } else if (certificate.hoursLeft < 24)
                 checks.push({ id: "certificate", status: "warn", detail: `The certificate for ${certificate.names.join(", ")} has ${certificate.hoursLeft} hours left`, fix: "Check that TCP 80 or 443 still reaches this machine" });
     }
 

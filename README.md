@@ -262,6 +262,8 @@ $ bitsocial reachability setup
 
 It finds this machine's public addresses, asks the router to forward ports through UPnP if it is behind NAT, gets a Let's Encrypt certificate for the IP address (or for your domain with `--domain`), configures kubo and checks the result. It is safe to rerun. The daemon then keeps Caddy running, renews certificates and follows IP changes.
 
+It also keeps kubo's AutoTLS on, which gives the node a second WSS address under `libp2p.direct` on kubo's own swarm port. That one needs no TCP 443, but depends on the `libp2p.direct` service, so a node is best off with both. Either one alone is enough for browsers. `--no-autotls` turns it off.
+
 | Command | What it does |
 | ------- | ------------ |
 | `bitsocial reachability setup` | Discover, configure, get a certificate, verify |
@@ -1420,11 +1422,13 @@ Make this node dialable from browsers: discover public addresses, obtain a certi
 ```
 USAGE
   $ bitsocial reachability setup [--pkcOptions.dataPath <value>] [--domain <value>] [--announce <value>] [--force]
-    [--staging] [--non-interactive]
+    [--autotls] [--staging] [--non-interactive]
 
 FLAGS
   --announce=<value>             A multiaddr your own proxy serves, e.g. /dns4/node.example/tcp/443/tls/ws. Announced
                                  only after a real libp2p dial succeeds
+  --[no-]autotls                 Also keep kubo's AutoTLS WSS address under libp2p.direct, which needs no TCP 443. On
+                                 unless turned off with --no-autotls, and remembered for later runs
   --domain=<value>               A domain pointing at this machine, to get a certificate for or to forward through your
                                  own proxy
   --force                        Continue when the domain does not resolve to this machine, for proxies in front of it
@@ -1446,6 +1450,8 @@ EXAMPLES
   $ bitsocial reachability setup --domain node.example --announce /dns4/node.example/tcp/443/tls/ws
 
   $ bitsocial reachability setup --non-interactive
+
+  $ bitsocial reachability setup --no-autotls
 ```
 
 _See code: [src/cli/commands/reachability/setup.ts](https://github.com/bitsocialnet/bitsocial-cli/blob/v0.20.0/src/cli/commands/reachability/setup.ts)_

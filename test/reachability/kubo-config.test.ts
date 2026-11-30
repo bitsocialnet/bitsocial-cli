@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+    autoTlsSwarmAddresses,
     computeKuboConfig,
     LOOPBACK_ADDR_FILTER,
     localWsSwarmAddress,
@@ -19,6 +20,7 @@ const DEFAULT_SWARM = [
     "/ip6/::/udp/4001/quic-v1/webtransport"
 ];
 const SERVER_ADDR_FILTERS = ["/ip4/10.0.0.0/ipcidr/8", "/ip4/100.64.0.0/ipcidr/10", LOOPBACK_ADDR_FILTER, "/ip4/169.254.0.0/ipcidr/16"];
+const AUTOTLS_LISTENERS = ["/ip4/0.0.0.0/tcp/4001/tls/sni/*.libp2p.direct/ws", "/ip6/::/tcp/4001/tls/sni/*.libp2p.direct/ws"];
 const ANNOUNCE_V4 = "/ip4/203.0.113.7/tcp/443/tls/ws";
 const ANNOUNCE_V6 = "/ip6/2001:db8::7/tcp/443/tls/ws";
 const reachability = (overrides: Partial<ReachabilityKuboInput> = {}): ReachabilityKuboInput => ({
@@ -47,7 +49,7 @@ const bytes = (value: unknown) => JSON.stringify(value, null, 4);
 describe("computeKuboConfig when enabled", () => {
     it("adds the local ws and WebTransport listeners next to the existing ones", () => {
         const result = computeKuboConfig(serverProfileConfig(), reachability(), true);
-        expect(result.Addresses.Swarm).toEqual([...DEFAULT_SWARM, localWsSwarmAddress(4002), ...WEBTRANSPORT_SWARM_ADDRESSES]);
+        expect(result.Addresses.Swarm).toEqual([...DEFAULT_SWARM, localWsSwarmAddress(4002), ...WEBTRANSPORT_SWARM_ADDRESSES, ...AUTOTLS_LISTENERS]);
     });
 
     it("announces every address that succeeded", () => {
@@ -59,12 +61,66 @@ describe("computeKuboConfig when enabled", () => {
         expect(result.Swarm.AddrFilters).toEqual(SERVER_ADDR_FILTERS.filter((entry) => entry !== LOOPBACK_ADDR_FILTER));
     });
 
-    it("turns AutoTLS off and leaves every other key alone", () => {
-        const result = computeKuboConfig(serverProfileConfig(), reachability(), true);
-        expect(result.AutoTLS.Enabled).toBe(false);
+    // kubo adds its AutoTLS listener by itself only while Addresses.Swarm has no /ws listener, and ours for Caddy is one (#227).
+    it("adds an AutoTLS listener for every plain /tcp listener", () => {
+        expect(autoTlsSwarmAddresses(serverProfileConfig())).toEqual(AUTOTLS_LISTENERS);
+    });
+
+    it("uses the forge domain the operator configured", () => {
+        const config = { ...serverProfileConfig(), AutoTLS: { Enabled: true, DomainSuffix: "forge.example" } };
+        expect(autoTlsSwarmAddresses(config)).toEqual(["/ip4/0.0.0.0/tcp/4001/tls/sni/*.forge.example/ws", "/ip6/::/tcp/4001/tls/sni/*.forge.example/ws"]);
+    });
+
+    it("adds no AutoTLS listener when the operator already wrote one", () => {
+        const config = serverProfileConfig();
+        config.Addresses.Swarm.push("/ip4/0.0.0.0/tcp/4443/tls/sni/*.libp2p.direct/ws");
+        expect(autoTlsSwarmAddresses(config)).toEqual([]);
+        expect(computeKuboConfig(config, reachability(), true).AutoTLS.Enabled).toBe(true);
+    });
+
+    it("turns AutoTLS on, even where it was off, and leaves every other key alone", () => {
+        const original = serverProfileConfig();
+        original.AutoTLS.Enabled = false;
+        const result = computeKuboConfig(original, reachability(), true);
+        expect(result.AutoTLS.Enabled).toBe(true);
         expect(result.Identity).toEqual({ PeerID: "peer" });
         expect(result.Swarm.DisableNatPortMap).toBe(true);
         expect(result.Addresses.API).toBe("/ip4/127.0.0.1/tcp/50019");
+    });
+
+    it("turns AutoTLS off and adds no listener for it when the operator opted out", () => {
+        const result = computeKuboConfig(serverProfileConfig(), reachability({ autoTls: false }), true);
+        expect(result.AutoTLS.Enabled).toBe(false);
+        expect(result.Addresses.Swarm).toEqual([...DEFAULT_SWARM, localWsSwarmAddress(4002), ...WEBTRANSPORT_SWARM_ADDRESSES]);
+    });
+
+    it("follows the opt-out when it changes between runs", () => {
+        const on = enable(serverProfileConfig(), reachability());
+        const off = enable(on.kubo, { ...on.input, autoTls: false });
+        expect(off.kubo.AutoTLS.Enabled).toBe(false);
+        expect(off.kubo.Addresses.Swarm).not.toContain(AUTOTLS_LISTENERS[0]);
+        const { autoTls: _optOut, ...withoutOptOut } = off.input;
+        const back = enable(off.kubo, withoutOptOut);
+        expect(bytes(back.kubo)).toBe(bytes(on.kubo));
+    });
+
+    // A node set up before AutoTLS ran next to Caddy has a record that says nothing about what was written, and AutoTLS off.
+    it("migrates a node set up by a version that turned AutoTLS off", () => {
+        const old = enable(serverProfileConfig(), reachability({ autoTls: false }));
+        const { setTo: _unknown, ...oldAutoTls } = old.input.kuboEdits!.autoTls!;
+        const oldRecord = { ...old.input.kuboEdits!, autoTls: oldAutoTls };
+        const { autoTls: _optOut, ...input } = old.input;
+        const migrated = enable(old.kubo, { ...input, kuboEdits: oldRecord });
+        expect(migrated.kubo.AutoTLS.Enabled).toBe(true);
+        expect(migrated.kubo.Addresses.Swarm).toEqual([...DEFAULT_SWARM, localWsSwarmAddress(4002), ...WEBTRANSPORT_SWARM_ADDRESSES, ...AUTOTLS_LISTENERS]);
+        expect(bytes(disable(migrated.kubo, migrated.input).kubo)).toBe(bytes(serverProfileConfig()));
+    });
+
+    it("leaves AutoTLS alone when kubo has no /tcp listener to serve it on", () => {
+        const original = { Addresses: { Swarm: ["/ip4/0.0.0.0/udp/4001/quic-v1"] }, AutoTLS: { Enabled: true } };
+        const result = computeKuboConfig(original, reachability({ announce: [], serveWss: false }), true);
+        expect(result.AutoTLS).toEqual({ Enabled: true });
+        expect(result.Addresses.Swarm.some((entry: string) => entry.includes("/tls/sni/"))).toBe(false);
     });
 
     it("does not mutate its input", () => {
@@ -95,31 +151,49 @@ describe("computeKuboConfig when enabled", () => {
         expect(second.kubo.Addresses.Swarm).not.toContain(localWsSwarmAddress(4002));
     });
 
+    // Review on #294: `setup --autotls` is the documented way back, so it has to win over a value set by hand.
+    it("turns AutoTLS back on over the operator's own flip when asked to explicitly", () => {
+        const first = enable(serverProfileConfig(), reachability());
+        first.kubo.AutoTLS.Enabled = false;
+        const { kuboConfig } = planKuboConfig(first.kubo, first.input, true, { forceAutoTls: true });
+        expect(kuboConfig.AutoTLS.Enabled).toBe(true);
+        expect(planKuboConfig(first.kubo, { ...first.input, autoTls: false }, true, { forceAutoTls: true }).kuboConfig.AutoTLS.Enabled).toBe(false);
+    });
+
     it("removes a loopback filter the operator put back, since it would block the terminator", () => {
         const first = enable(serverProfileConfig(), reachability());
         first.kubo.Swarm.AddrFilters.push(LOOPBACK_ADDR_FILTER);
         expect(enable(first.kubo, first.input).kubo.Swarm.AddrFilters).not.toContain(LOOPBACK_ADDR_FILTER);
     });
 
-    it("keeps AutoTLS on after a repair if the operator flipped it back", () => {
+    it("keeps AutoTLS as the operator set it by hand after a repair", () => {
         const first = enable(serverProfileConfig(), reachability());
-        first.kubo.AutoTLS.Enabled = true;
-        expect(enable(first.kubo, first.input).kubo.AutoTLS.Enabled).toBe(true);
+        first.kubo.AutoTLS.Enabled = false;
+        expect(enable(first.kubo, first.input).kubo.AutoTLS.Enabled).toBe(false);
+        const optedOut = enable(serverProfileConfig(), reachability({ autoTls: false }));
+        optedOut.kubo.AutoTLS.Enabled = true;
+        expect(enable(optedOut.kubo, optedOut.input).kubo.AutoTLS.Enabled).toBe(true);
     });
 });
 
 describe("computeKuboConfig when no WSS is served", () => {
     const webTransportOnly = (overrides: Partial<ReachabilityKuboInput> = {}) => reachability({ announce: [], serveWss: false, ...overrides });
 
-    it("adds only the UDP 443 listeners", () => {
-        const result = computeKuboConfig(serverProfileConfig(), webTransportOnly(), true);
-        expect(result.Addresses.Swarm).toEqual([...DEFAULT_SWARM, ...WEBTRANSPORT_SWARM_ADDRESSES]);
+    it("adds the UDP 443 listeners and the AutoTLS ones, which need nothing in front of kubo", () => {
+        const original = serverProfileConfig();
+        original.AutoTLS.Enabled = false;
+        const result = computeKuboConfig(original, webTransportOnly(), true);
+        expect(result.Addresses.Swarm).toEqual([...DEFAULT_SWARM, ...WEBTRANSPORT_SWARM_ADDRESSES, ...AUTOTLS_LISTENERS]);
+        expect(result.AutoTLS.Enabled).toBe(true);
+        expect(result.Swarm.AddrFilters).toEqual(SERVER_ADDR_FILTERS);
     });
 
-    it("leaves AddrFilters and AutoTLS exactly as they were", () => {
-        const result = computeKuboConfig(serverProfileConfig(), webTransportOnly(), true);
+    // Review on #294: without our /ws listener kubo opens its AutoTLS listener by itself, so leaving AutoTLS alone was no opt-out.
+    it("turns AutoTLS off when the operator opted out, and leaves AddrFilters as they were", () => {
+        const result = computeKuboConfig(serverProfileConfig(), webTransportOnly({ autoTls: false }), true);
+        expect(result.Addresses.Swarm).toEqual([...DEFAULT_SWARM, ...WEBTRANSPORT_SWARM_ADDRESSES]);
         expect(result.Swarm.AddrFilters).toEqual(SERVER_ADDR_FILTERS);
-        expect(result.AutoTLS.Enabled).toBe(true);
+        expect(result.AutoTLS.Enabled).toBe(false);
     });
 
     it("gains the WSS edits when a proxy is added, and loses them again when it is removed", () => {
@@ -127,7 +201,7 @@ describe("computeKuboConfig when no WSS is served", () => {
         const withProxy = enable(first.kubo, { ...first.input, announce: [ANNOUNCE_V4], serveWss: true });
         expect(withProxy.kubo.Addresses.Swarm).toContain(localWsSwarmAddress(4002));
         expect(withProxy.kubo.Swarm.AddrFilters).not.toContain(LOOPBACK_ADDR_FILTER);
-        expect(withProxy.kubo.AutoTLS.Enabled).toBe(false);
+        expect(withProxy.kubo.AutoTLS.Enabled).toBe(true);
 
         const back = enable(withProxy.kubo, { ...withProxy.input, announce: [], serveWss: false });
         expect(bytes(back.kubo)).toBe(bytes(first.kubo));
@@ -154,6 +228,7 @@ describe("computeKuboConfig when disabled", () => {
         enabled.kubo.Addresses.AppendAnnounce.push("/dns4/operator.example/tcp/443/tls/ws");
         enabled.kubo.Swarm.AddrFilters.push("/ip4/192.0.2.0/ipcidr/24");
         const { kubo } = disable(enabled.kubo, enabled.input);
+        // A listener for AutoTLS on the operator's new port appears on the next apply, not on disable.
         expect(kubo.Addresses.Swarm).toEqual([...DEFAULT_SWARM, "/ip4/0.0.0.0/tcp/9999"]);
         expect(kubo.Addresses.AppendAnnounce).toEqual(["/dns4/operator.example/tcp/443/tls/ws"]);
         expect(kubo.Swarm.AddrFilters).toEqual([...SERVER_ADDR_FILTERS, "/ip4/192.0.2.0/ipcidr/24"]);
@@ -177,11 +252,12 @@ describe("computeKuboConfig when disabled", () => {
     });
 
     it("does not override an operator's AutoTLS flip", () => {
-        const original = serverProfileConfig();
-        original.AutoTLS.Enabled = false;
-        const enabled = enable(original, reachability());
-        enabled.kubo.AutoTLS.Enabled = true;
-        expect(disable(enabled.kubo, enabled.input).kubo.AutoTLS.Enabled).toBe(true);
+        const enabled = enable(serverProfileConfig(), reachability());
+        enabled.kubo.AutoTLS.Enabled = false;
+        expect(disable(enabled.kubo, enabled.input).kubo.AutoTLS.Enabled).toBe(false);
+        const optedOut = enable({ ...serverProfileConfig(), AutoTLS: { Enabled: false } }, reachability({ autoTls: false }));
+        optedOut.kubo.AutoTLS.Enabled = true;
+        expect(disable(optedOut.kubo, optedOut.input).kubo.AutoTLS.Enabled).toBe(true);
     });
 
     it("clears the edit record", () => {
@@ -194,6 +270,8 @@ describe("disable/enable byte-for-byte round trip", () => {
     const fixtures: [string, () => any][] = [
         ["server profile", serverProfileConfig],
         ["empty config", () => ({})],
+        ["AutoTLS off with /tcp listeners", () => ({ Addresses: { Swarm: [...DEFAULT_SWARM] }, AutoTLS: { Enabled: false } })],
+        ["an AutoTLS listener of the operator's own", () => ({ Addresses: { Swarm: [...DEFAULT_SWARM, AUTOTLS_LISTENERS[0]] }, AutoTLS: { Enabled: true } })],
         ["no AutoTLS section", () => ({ Addresses: { Swarm: [...DEFAULT_SWARM] }, Swarm: { AddrFilters: null } })],
         ["AutoTLS section without Enabled", () => ({ AutoTLS: {}, Addresses: { Swarm: [] } })],
         ["AutoTLS explicitly off", () => ({ AutoTLS: { Enabled: false, ShortAddrs: true } })],
@@ -214,6 +292,12 @@ describe("disable/enable byte-for-byte round trip", () => {
     it.each(fixtures)("%s: disable(enable(x)) is x", (_name, fixture) => {
         const original = fixture();
         const enabled = enable(original, reachability());
+        expect(bytes(disable(enabled.kubo, enabled.input).kubo)).toBe(bytes(original));
+    });
+
+    it.each(fixtures)("%s: disable(enable(x)) is x when the operator opted out of AutoTLS", (_name, fixture) => {
+        const original = fixture();
+        const enabled = enable(original, reachability({ autoTls: false }));
         expect(bytes(disable(enabled.kubo, enabled.input).kubo)).toBe(bytes(original));
     });
 

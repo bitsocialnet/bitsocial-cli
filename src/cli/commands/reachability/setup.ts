@@ -12,6 +12,11 @@ export default class Setup extends Command {
         domain: Flags.string({ description: "A domain pointing at this machine, to get a certificate for or to forward through your own proxy" }),
         announce: Flags.string({ description: "A multiaddr your own proxy serves, e.g. /dns4/node.example/tcp/443/tls/ws. Announced only after a real libp2p dial succeeds" }),
         force: Flags.boolean({ description: "Continue when the domain does not resolve to this machine, for proxies in front of it", default: false }),
+        autotls: Flags.boolean({
+            description:
+                "Also keep kubo's AutoTLS WSS address under libp2p.direct, which needs no TCP 443. On unless turned off with --no-autotls, and remembered for later runs",
+            allowNo: true
+        }),
         staging: Flags.boolean({ description: "Use the Let's Encrypt staging CA. Its certificates are not trusted by browsers", default: false }),
         "non-interactive": Flags.boolean({ description: "Never ask. Exit non-zero with the reason if an answer would be needed", default: false })
     };
@@ -21,7 +26,8 @@ export default class Setup extends Command {
         "bitsocial reachability setup --staging",
         "bitsocial reachability setup --domain node.example",
         "bitsocial reachability setup --domain node.example --announce /dns4/node.example/tcp/443/tls/ws",
-        "bitsocial reachability setup --non-interactive"
+        "bitsocial reachability setup --non-interactive",
+        "bitsocial reachability setup --no-autotls"
     ];
 
     async run(): Promise<void> {
@@ -39,6 +45,7 @@ export default class Setup extends Command {
                     force: flags.force,
                     ...(flags.domain ? { domain: flags.domain } : {}),
                     ...(flags.announce ? { announce: flags.announce } : {}),
+                    ...(flags.autotls !== undefined ? { autoTls: flags.autotls } : {}),
                     ...(overrides ? { overrides } : {})
                 },
                 await cliSetupDependencies({ log: (message) => this.log(message), warn: (message) => this.logToStderr(message) }, canAsk, paths)
