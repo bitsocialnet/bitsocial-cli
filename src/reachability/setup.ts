@@ -245,10 +245,10 @@ export async function discoverPublicIps(
 
 const BIND_DENIED_REASON = "Caddy has no permission to bind TCP 443";
 // Asked before anything has dialed the address, so it says what is known: kubo announces it.
-const AUTOTLS_ALREADY_ANNOUNCED =
-    "kubo already announces an AutoTLS address, which setup verifies further on. If it works, this step is optional: a second address on this machine's own IP only adds redundancy, for when the libp2p.direct service AutoTLS depends on is down.";
-const AUTOTLS_WORKS_HINT = (how: string) =>
-    `AutoTLS is working, so browsers can reach this node over WSS. A second WSS address on this machine's own IP is optional and only adds redundancy, for when the libp2p.direct service AutoTLS depends on is down. ${how}`;
+const autoTlsAlreadyAnnounced = (forge: string) =>
+    `kubo already announces an AutoTLS address, which setup verifies further on. If it works, this step is optional: a second address on this machine's own IP only adds redundancy, for when the ${forge} service AutoTLS depends on is down.`;
+const autoTlsWorksHint = (forge: string, how: string) =>
+    `AutoTLS is working, so browsers can reach this node over WSS. A second WSS address on this machine's own IP is optional and only adds redundancy, for when the ${forge} service AutoTLS depends on is down. ${how}`;
 
 // kubo announces its AutoTLS address by itself once it holds the certificate, which took under 20 seconds on a public
 // host (#227) and never comes behind NAT. Each address found is checked with a real handshake, as --announce is.
@@ -291,8 +291,8 @@ async function issueCertificates(
     caChanged: boolean,
     options: SetupOptions,
     deps: SetupDependencies,
-    // Whether kubo already announces an AutoTLS address, which makes a certificate of our own a second address and not the only one.
-    hasAutoTls = false
+    // The forge of the AutoTLS address kubo already announces, if it does. A certificate of our own is then a second address and not the only one.
+    autoTlsForge?: string
 ): Promise<{ issued: string[]; failure?: string; bindDenied?: { guidance: string; declined: boolean } }> {
     const binaryPath = await deps.ensureCaddy(options.dataPath);
     const caddyfile = generateCaddyfile(spec);
@@ -344,7 +344,7 @@ async function issueCertificates(
         // The caller decides what a denial costs: nothing for an --announce address, which something else serves (#260).
         const denied = (declined: boolean) => ({ issued: [], failure: BIND_DENIED_REASON, bindDenied: { guidance, declined } });
         if (options.announce || deps.inContainer || !deps.confirm || !deps.runSudoSetcap || deps.platform !== "linux") return denied(false);
-        const optional = hasAutoTls ? `${AUTOTLS_ALREADY_ANNOUNCED} ` : "";
+        const optional = autoTlsForge ? `${autoTlsAlreadyAnnounced(autoTlsForge)} ` : "";
         if (!(await deps.confirm(`${optional}Caddy needs permission to bind port 443. Run: ${setcapCommand(binaryPath)} ?`))) return denied(true);
         if (!(await deps.runSudoSetcap(binaryPath))) return denied(false);
     }
@@ -429,7 +429,11 @@ export async function runReachabilitySetup(options: SetupOptions, deps: SetupDep
 
     const previous = await readReachabilityConfig(options.dataPath);
     const autoTlsOptedOut = options.autoTls === undefined ? previous?.autoTls === false : !options.autoTls;
-    const kuboConfigFile = await fs.readFile(path.join(options.kuboRepoPath, "config"), "utf-8").then(JSON.parse, () => undefined);
+    // pkc-js may be rewriting this file, so a parse error is as possible as a missing file.
+    const kuboConfigFile = await fs
+        .readFile(path.join(options.kuboRepoPath, "config"), "utf-8")
+        .then((text) => JSON.parse(text))
+        .catch(() => undefined);
     const forgeSuffix = autoTlsDomainSuffix(kuboConfigFile);
     // What kubo announces before this run changes anything. A fresh repo has AutoTLS on, so a public node often has its address already.
     let autoTlsAnnounce = autoTlsOptedOut ? [] : autoTlsAddressesOf((await (deps.kuboIdentity ?? (() => kuboIdentity(options.kuboRpcUrl)))())?.addresses ?? [], forgeSuffix);
@@ -538,7 +542,7 @@ export async function runReachabilitySetup(options: SetupOptions, deps: SetupDep
     if (certificateNames.length > 0) {
         deps.log(ACME_NOTICE);
         const previousCaddyfile = await fs.readFile(caddyfilePath(options.dataPath), "utf-8").catch(() => undefined);
-        const result = await issueCertificates(spec, certificateNames, previous !== undefined && previous.acmeDirectory !== acmeDirectory, options, deps, autoTlsAnnounce.length > 0);
+        const result = await issueCertificates(spec, certificateNames, previous !== undefined && previous.acmeDirectory !== acmeDirectory, options, deps, autoTlsAnnounce.length > 0 ? forgeSuffix : undefined);
         issued = result.issued;
         failure = result.failure;
         bindDenied = result.bindDenied;
@@ -686,15 +690,15 @@ export async function runReachabilitySetup(options: SetupOptions, deps: SetupDep
         deps.log("Announced browser addresses:");
         for (const address of config.autoTlsAnnounce ?? []) deps.log(`  ${address}`);
         if (portBusy && domain && domainUsable) {
-            deps.log(AUTOTLS_WORKS_HINT("To add it through the server holding TCP 443:"));
+            deps.log(autoTlsWorksHint(forgeSuffix, "To add it through the server holding TCP 443:"));
             deps.log(reverseProxySnippet(holder, domain, wsPort));
         } else if (bindDenied) {
-            deps.log(AUTOTLS_WORKS_HINT(`To add it, give Caddy permission to bind TCP 443 and run setup again:\n${bindDenied.guidance}`));
+            deps.log(autoTlsWorksHint(forgeSuffix, `To add it, give Caddy permission to bind TCP 443 and run setup again:\n${bindDenied.guidance}`));
         } else if (portBusy) {
-            deps.log(AUTOTLS_WORKS_HINT("To add it through the program holding TCP 443:"));
+            deps.log(autoTlsWorksHint(forgeSuffix, "To add it through the program holding TCP 443:"));
             deps.log(existingServerGuidance(holder, publicIps.find((ip) => net.isIPv4(ip)) ?? publicIps[0]!, wsPort, httpsPort));
         } else {
-            deps.log(AUTOTLS_WORKS_HINT(`This run could not add it: ${failure ?? "Let's Encrypt could not reach this machine on TCP 80 or 443"}.`));
+            deps.log(autoTlsWorksHint(forgeSuffix, `This run could not add it: ${failure ?? "Let's Encrypt could not reach this machine on TCP 80 or 443"}.`));
         }
         return config;
     }

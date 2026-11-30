@@ -50,7 +50,14 @@ export const autoTlsCertificateWarning = (certificate: CertificateInfo) => `${au
 
 // kubo keeps them under <repo>/p2p-forge-certs, in the layout Caddy uses. Without a suffix, the forge in kubo's config decides.
 export async function readAutoTlsCertificates(kuboRepoPath: string, now: Date = new Date(), domainSuffix?: string): Promise<CertificateInfo[]> {
-    const suffix = (domainSuffix ?? autoTlsDomainSuffix(await fs.readFile(path.join(kuboRepoPath, "config"), "utf-8").then(JSON.parse, () => undefined))).toLowerCase();
+    // pkc-js may be rewriting kubo's config, so a parse error is as possible as a missing file. Either way the default forge decides.
+    const kuboConfig = domainSuffix
+        ? undefined
+        : await fs
+              .readFile(path.join(kuboRepoPath, "config"), "utf-8")
+              .then((text) => JSON.parse(text))
+              .catch(() => undefined);
+    const suffix = (domainSuffix ?? autoTlsDomainSuffix(kuboConfig)).toLowerCase();
     const certificates = await readCertificatesUnder(path.join(kuboRepoPath, "p2p-forge-certs", "certificates"), now);
     return certificates
         .filter((certificate) => certificate.names.some((name) => name.toLowerCase().endsWith(`.${suffix}`)))

@@ -694,6 +694,20 @@ describe("a setup run that cannot issue any certificate", () => {
                 expect(warnings.join("\n")).not.toContain("Browsers cannot reach this node over WSS yet");
             });
 
+            // Review on #294: with a forge of the operator's own, setup still named libp2p.direct as what AutoTLS depends on.
+            it("names the forge kubo is configured with, in the question and in the closing advice", async () => {
+                const { options, deps, logs, questions, answering } = await prepareDenied();
+                const repoConfig = path.join(options().kuboRepoPath, "config");
+                await fs.writeFile(repoConfig, JSON.stringify({ ...JSON.parse(await fs.readFile(repoConfig, "utf-8")), AutoTLS: { DomainSuffix: "forge.example" } }));
+                const own = "/dns4/93-184-216-35.peer.forge.example/tcp/4001/tls/ws";
+                const result = await runReachabilitySetup(options(WITH_PUBLIC_IP), { ...deps, ...answering(false), ...announcing([`${own}/p2p/peer`]) });
+                expect(result.autoTlsAnnounce).toEqual([own]);
+                const text = [...questions, ...logs].join("\n");
+                expect(questions[0]).toContain("the forge.example service");
+                expect(logs.join("\n")).toContain("the forge.example service");
+                expect(text).not.toContain("libp2p.direct");
+            });
+
             it("still offers the permission, and says in the question that it is optional", async () => {
                 const { options, deps, questions, answering } = await prepareDenied();
                 const result = await runReachabilitySetup(options(WITH_PUBLIC_IP), { ...deps, ...answering(false), ...announcing() });

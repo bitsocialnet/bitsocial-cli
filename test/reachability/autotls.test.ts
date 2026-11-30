@@ -87,6 +87,13 @@ describe("kubo's AutoTLS certificate", () => {
         expect(autoTlsCertificateFix({ ...certificate!, forge: "libp2p.direct" })).toContain("through the libp2p.direct service");
     });
 
+    // Review on #294: pkc-js rewrites kubo's config, and a half-written file must not fail status or the daemon's check.
+    it("is still read, by the default forge, while kubo's config cannot be parsed", async () => {
+        const repo = await install({});
+        await fs.writeFile(path.join(repo, "config"), "{ half written");
+        expect(await readAutoTlsCertificates(repo, now)).toHaveLength(1);
+    });
+
     it("is none on a repo without one", async () => expect(await readAutoTlsCertificates(randomDirectory(), now)).toEqual([]));
 });
 
