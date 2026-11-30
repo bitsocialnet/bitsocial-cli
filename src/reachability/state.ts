@@ -79,6 +79,8 @@ export interface CertificateInfo {
     names: string[];
     notAfter: string;
     hoursLeft: number;
+    // kubo's own, under the forge's name. It is renewed through the forge, not over TCP 80 or 443 as Caddy's are.
+    autoTls?: true;
 }
 
 export interface ReachabilityStatus {

@@ -1,5 +1,6 @@
+import fs from "fs/promises";
 import path from "path";
-import { DEFAULT_AUTOTLS_DOMAIN_SUFFIX } from "./kubo-config.js";
+import { autoTlsDomainSuffix, DEFAULT_AUTOTLS_DOMAIN_SUFFIX } from "./kubo-config.js";
 import { readCertificatesUnder, type CertificateInfo } from "./state.js";
 
 // kubo's AutoTLS gives a node a WSS address on its own swarm port, under a name of the libp2p.direct forge (#227).
@@ -40,11 +41,18 @@ export const forgeDownMessage = (address: string, error: string | undefined, oth
         ? `Browsers still have ${otherWssAddresses.join(", ")}`
         : "This node has no other WSS address. To add one on this machine's own IP, run: bitsocial reachability setup");
 
-export const autoTlsCertificateWarning = (certificate: CertificateInfo) =>
-    `The AutoTLS certificate for ${certificate.names.join(", ")} has ${Math.floor(certificate.hoursLeft / 24)} days left. kubo normally renews it about 30 days before it expires, through the libp2p.direct service, so renewal is failing. The address stops working when the certificate expires. To have a WSS address that does not depend on that service, run: bitsocial reachability setup`;
+export const isAutoTlsCertificateExpiring = (certificate: CertificateInfo) => certificate.hoursLeft < AUTOTLS_CERTIFICATE_WARNING_DAYS * 24;
+const timeLeft = ({ hoursLeft }: CertificateInfo) => (hoursLeft < 48 ? `${hoursLeft} hours` : `${Math.floor(hoursLeft / 24)} days`);
+export const autoTlsCertificateFinding = (certificate: CertificateInfo) => `The AutoTLS certificate for ${certificate.names.join(", ")} has ${timeLeft(certificate)} left`;
+export const AUTOTLS_CERTIFICATE_FIX =
+    "kubo normally renews it about 30 days before it expires, through the libp2p.direct service, so renewal is failing, and the address stops working when the certificate expires. Nothing on this machine fixes that service. To have a WSS address that does not depend on it, run: bitsocial reachability setup";
+export const autoTlsCertificateWarning = (certificate: CertificateInfo) => `${autoTlsCertificateFinding(certificate)}. ${AUTOTLS_CERTIFICATE_FIX}`;
 
-// kubo keeps them under <repo>/p2p-forge-certs, in the layout Caddy uses.
-export async function readAutoTlsCertificates(kuboRepoPath: string, now: Date = new Date(), domainSuffix: string = DEFAULT_AUTOTLS_DOMAIN_SUFFIX): Promise<CertificateInfo[]> {
+// kubo keeps them under <repo>/p2p-forge-certs, in the layout Caddy uses. Without a suffix, the forge in kubo's config decides.
+export async function readAutoTlsCertificates(kuboRepoPath: string, now: Date = new Date(), domainSuffix?: string): Promise<CertificateInfo[]> {
+    const suffix = (domainSuffix ?? autoTlsDomainSuffix(await fs.readFile(path.join(kuboRepoPath, "config"), "utf-8").then(JSON.parse, () => undefined))).toLowerCase();
     const certificates = await readCertificatesUnder(path.join(kuboRepoPath, "p2p-forge-certs", "certificates"), now);
-    return certificates.filter((certificate) => certificate.names.some((name) => name.toLowerCase().endsWith(`.${domainSuffix.toLowerCase()}`)));
+    return certificates
+        .filter((certificate) => certificate.names.some((name) => name.toLowerCase().endsWith(`.${suffix}`)))
+        .map((certificate) => ({ ...certificate, autoTls: true as const }));
 }

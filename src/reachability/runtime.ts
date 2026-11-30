@@ -2,7 +2,7 @@ import type { ChildProcess } from "child_process";
 import fs from "fs/promises";
 import net from "net";
 import path from "path";
-import { AUTOTLS_CERTIFICATE_WARNING_DAYS, autoTlsAddressesOf, autoTlsCertificateWarning, FORGE_DOWN_AFTER_CHECKS, forgeDownMessage, isForgeFailure, readAutoTlsCertificates } from "./autotls.js";
+import { isAutoTlsCertificateExpiring, autoTlsAddressesOf, autoTlsCertificateWarning, FORGE_DOWN_AFTER_CHECKS, forgeDownMessage, isForgeFailure, readAutoTlsCertificates } from "./autotls.js";
 import { caddyBinaryPath, caddyfilePath, caddyfileServesDomain, ensureCaddyBinary, generateCaddyfile, isOurCaddyRunning, reloadCaddy, startCaddy, stopCaddy, waitForCertificates } from "./caddy.js";
 import { NO_PUBLIC_ADDRESS_MESSAGE, noPublicAddressFix } from "./checks.js";
 import { detectContainer, isPublicMultiaddr, kuboAutonat, kuboIdentity, type KuboAutonat, lanIpv4FromInterfaces, publicIpsFromInterfaces, publicIpsFromMultiaddrs, shutdownKubo } from "./discovery.js";
@@ -693,8 +693,8 @@ export class ReachabilityRuntime {
                 this.warnThrottled(`certificate:${certificate.names.join()}`, `The certificate for ${certificate.names.join(", ")} has ${certificate.hoursLeft} hours left. Caddy normally renews it long before this, so check that TCP 80 or 443 still reaches this machine.`);
         if (config.autoTls === false || (config.autoTlsAnnounce ?? []).length === 0) return;
         // Only the newest counts: kubo keeps the certificate it replaced until it expires.
-        const autoTls = (await readAutoTlsCertificates(this.deps.kuboRepoPath, new Date(this.now()), autoTlsDomainSuffix(await this.readKuboConfigFile()))).at(-1);
-        if (autoTls && autoTls.hoursLeft < AUTOTLS_CERTIFICATE_WARNING_DAYS * 24) this.warnThrottled("certificate:autotls", autoTlsCertificateWarning(autoTls));
+        const autoTls = (await readAutoTlsCertificates(this.deps.kuboRepoPath, new Date(this.now()))).at(-1);
+        if (autoTls && isAutoTlsCertificateExpiring(autoTls)) this.warnThrottled("certificate:autotls", autoTlsCertificateWarning(autoTls));
     }
 
     // Nodes set up before AutoTLS ran next to Caddy have it turned off, and get it back here with one kubo restart (#227).

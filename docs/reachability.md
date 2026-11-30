@@ -332,7 +332,7 @@ On a node that never ran `setup`, a `Reachability: not configured` line follows,
 | `firewall` | An active `ufw` or `firewalld` does not appear to allow port 443 |
 | `daemon`, `kubo-ws` | With reachability enabled: the daemon is down, or kubo lacks the listener Caddy forwards to. `kubo-ws` is skipped when `setup` left the node without WSS |
 | `kubo-announce` | With reachability enabled: an address is missing from kubo's config, or running kubo does not announce it, so browsers cannot learn it. `reachability enable` repairs the config and restarts kubo. An entry in `Addresses.NoAnnounce` that matches the address hides it even then |
-| `certificate` | Under 24 hours left |
+| `certificate` | Under 24 hours left on one of Caddy's. For kubo's AutoTLS certificate, under 14 days left, with a fix that points at the `libp2p.direct` service, since TCP 80 and 443 have no part in its renewal. It is found by the `AutoTLS.DomainSuffix` in kubo's config |
 | `inbound` | AutoNAT v2's result for each of kubo's TCP and UDP addresses: `ok` if any was reached, `warn` if none of those tested were. It is `unknown` until there are results or while kubo is down. It tests AutoTLS addresses on kubo's own listener, but did not list an address that is only announced, as one behind a reverse proxy is. Only a connection from another network can prove that one. When kubo has no peers, this diagnostic is reframed to say so (the normal idle state) instead of listing every untested address |
 
 **Linux, not root.** Both Caddy (TCP) and kubo (UDP) need permission for port 443, and `setcap` on one does not help the other. The sysctl covers both:
