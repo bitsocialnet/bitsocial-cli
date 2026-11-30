@@ -657,8 +657,11 @@ export async function runReachabilitySetup(options: SetupOptions, deps: SetupDep
                 // The wait can take a minute. An operator may have run disable during it, which must stand.
                 const latest = await readReachabilityConfig(options.dataPath);
                 // Only config.json changes: kubo announces these itself.
-                if (latest && !latest.enabled) applied = { config: latest, kuboConfigChanged: false };
-                else applied = await applyKuboConfig({ ...buildConfig(externalAnnounce, applied.config.serveWss !== false), ...(applied.config.kuboEdits ? { kuboEdits: applied.config.kuboEdits } : {}) }, options, true);
+                if (latest && !latest.enabled) {
+                    deps.log("Reachability was disabled while setup was running, so it stays off. To turn it on, run: bitsocial reachability enable");
+                    return latest;
+                }
+                applied = await applyKuboConfig({ ...buildConfig(externalAnnounce, applied.config.serveWss !== false), ...(applied.config.kuboEdits ? { kuboEdits: applied.config.kuboEdits } : {}) }, options, true);
             }
         }
     }

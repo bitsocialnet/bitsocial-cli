@@ -735,7 +735,7 @@ describe("a setup run that cannot issue any certificate", () => {
 
             // Review on #294: the wait is long enough for an operator to run disable during it, and that must stand.
             it("does not turn a node back on that was disabled while setup waited for the address", async () => {
-                const { options, deps, snapshot } = await prepareDenied();
+                const { options, deps, logs, snapshot } = await prepareDenied();
                 const dataPath = options().dataPath;
                 const dial = async () => {
                     await writeReachabilityConfig(dataPath, { ...(await readReachabilityConfig(dataPath))!, enabled: false });
@@ -743,6 +743,10 @@ describe("a setup run that cannot issue any certificate", () => {
                 };
                 await runReachabilitySetup(options(WITH_PUBLIC_IP), { ...deps, confirm: async () => false, runSudoSetcap: async () => false, kuboIdentity: lateAutoTls(), autoTlsWaitMs: 5_000, autoTlsPollMs: 10, dial });
                 expect((await snapshot()).config!.enabled).toBe(false);
+                // Nor does it go on to report addresses the operator has just stopped serving.
+                expect(logs.join("\n")).not.toContain("Announced browser addresses");
+                expect(logs.join("\n")).not.toContain("AutoTLS is working");
+                expect(logs.join("\n")).toContain("Reachability was disabled while setup was running");
             });
 
             it("--no-autotls is remembered, and --autotls turns it back on", async () => {
