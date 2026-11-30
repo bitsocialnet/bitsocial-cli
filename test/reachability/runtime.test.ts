@@ -1760,6 +1760,27 @@ describe("ReachabilityRuntime", () => {
             expect(events.filter((event) => event === "restart kubo")).toHaveLength(1);
         });
 
+        // Review on #294: the old version left AutoTLS alone on a node without WSS, so one turned off there was the operator's doing.
+        it("leaves AutoTLS off, and remembers it, on a node without WSS whose operator had turned it off in kubo's config", async () => {
+            const context = await setup();
+            const { runtime, dataPath, kuboRepoPath, events } = context;
+            await fs.writeFile(path.join(kuboRepoPath, "config"), JSON.stringify({ Addresses: { Swarm: ["/ip4/0.0.0.0/tcp/4001"], AppendAnnounce: [] }, Swarm: {}, AutoTLS: { Enabled: false } }));
+            const { config } = await applyKuboConfig({ ...baseConfig({ mode: "webtransport-only", announce: [], publicIps: [], serveWss: false }), autoTls: false }, { dataPath, kuboRepoPath }, true);
+            expect(config.kuboEdits!.autoTls).toBeUndefined();
+            const { autoTls: _optOut, ...asTheOldVersionLeftIt } = config;
+            await writeReachabilityConfig(dataPath, asTheOldVersionLeftIt);
+            await runtime.runChecks();
+            const kubo = await kuboConfig(kuboRepoPath);
+            expect(kubo.AutoTLS.Enabled).toBe(false);
+            expect(kubo.Addresses.Swarm.some((entry: string) => entry.includes("/tls/sni/"))).toBe(false);
+            expect(events).not.toContain("restart kubo");
+            expect((await readReachabilityConfig(dataPath))!.autoTls).toBe(false);
+            expect(events.some((event) => event.includes("AutoTLS is turned off in kubo's config") && event.includes("setup --autotls"))).toBe(true);
+            // Nor does a later apply, as after an IP change, turn it on.
+            await applyKuboConfig((await readReachabilityConfig(dataPath))!, { dataPath, kuboRepoPath }, true);
+            expect((await kuboConfig(kuboRepoPath)).AutoTLS.Enabled).toBe(false);
+        });
+
         it("leaves AutoTLS off on a node whose operator opted out", async () => {
             const { runtime, kuboRepoPath, events } = await oldNode(true);
             await runtime.runChecks();

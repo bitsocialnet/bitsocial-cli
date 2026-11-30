@@ -763,6 +763,21 @@ describe("a setup run that cannot issue any certificate", () => {
                 expect(logs.join("\n")).toContain("Reachability was disabled while setup was running");
             });
 
+            // Review on #294: an address kubo announced from the start left nothing to write, and so nothing looked for the disable.
+            it("ends the same way when the address was there from the start and the node was disabled during its handshake", async () => {
+                const { options, deps, logs, snapshot } = await prepareDenied();
+                const dataPath = options().dataPath;
+                const dial = async () => {
+                    await writeReachabilityConfig(dataPath, { ...(await readReachabilityConfig(dataPath))!, enabled: false });
+                    return { peerId: "peer" };
+                };
+                const result = await runReachabilitySetup(options(WITH_PUBLIC_IP), { ...deps, confirm: async () => false, runSudoSetcap: async () => false, ...announcing(), dial });
+                expect(result.enabled).toBe(false);
+                expect((await snapshot()).config!.enabled).toBe(false);
+                expect(logs.join("\n")).not.toContain("Announced browser addresses");
+                expect(logs.join("\n")).toContain("Reachability was disabled while setup was running");
+            });
+
             it("--no-autotls is remembered, and --autotls turns it back on", async () => {
                 const { options, deps, snapshot } = await prepareDenied();
                 await runReachabilitySetup(options({ ...WITH_PUBLIC_IP, autoTls: false }), { ...deps, ...{ confirm: async () => false, runSudoSetcap: async () => false }, ...announcing() });

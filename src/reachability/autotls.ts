@@ -48,16 +48,17 @@ export const autoTlsCertificateFix = (certificate: CertificateInfo) =>
     `kubo normally renews it about 30 days before it expires, through the ${certificate.forge ?? DEFAULT_AUTOTLS_DOMAIN_SUFFIX} service, so renewal is failing, and the address stops working when the certificate expires. Nothing on this machine fixes that service. To have a WSS address that does not depend on it, run: bitsocial reachability setup`;
 export const autoTlsCertificateWarning = (certificate: CertificateInfo) => `${autoTlsCertificateFinding(certificate)}. ${autoTlsCertificateFix(certificate)}`;
 
+// The forge kubo is configured with. pkc-js may be rewriting kubo's config, so a parse error is as possible as a
+// missing file, and either way the default forge decides.
+export const configuredForge = (kuboRepoPath: string): Promise<string> =>
+    fs
+        .readFile(path.join(kuboRepoPath, "config"), "utf-8")
+        .then((text) => autoTlsDomainSuffix(JSON.parse(text)))
+        .catch(() => DEFAULT_AUTOTLS_DOMAIN_SUFFIX);
+
 // kubo keeps them under <repo>/p2p-forge-certs, in the layout Caddy uses. Without a suffix, the forge in kubo's config decides.
 export async function readAutoTlsCertificates(kuboRepoPath: string, now: Date = new Date(), domainSuffix?: string): Promise<CertificateInfo[]> {
-    // pkc-js may be rewriting kubo's config, so a parse error is as possible as a missing file. Either way the default forge decides.
-    const kuboConfig = domainSuffix
-        ? undefined
-        : await fs
-              .readFile(path.join(kuboRepoPath, "config"), "utf-8")
-              .then((text) => JSON.parse(text))
-              .catch(() => undefined);
-    const suffix = (domainSuffix ?? autoTlsDomainSuffix(kuboConfig)).toLowerCase();
+    const suffix = (domainSuffix ?? (await configuredForge(kuboRepoPath))).toLowerCase();
     const certificates = await readCertificatesUnder(path.join(kuboRepoPath, "p2p-forge-certs", "certificates"), now);
     return certificates
         .filter((certificate) => certificate.names.some((name) => name.toLowerCase().endsWith(`.${suffix}`)))

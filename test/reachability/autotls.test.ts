@@ -2,7 +2,7 @@ import fs from "fs/promises";
 import path from "path";
 import { directory as randomDirectory } from "tempy";
 import { describe, expect, it } from "vitest";
-import { autoTlsAddressesOf, autoTlsCertificateFix, forgeDownMessage, isAutoTlsAddress, isForgeFailure, readAutoTlsCertificates } from "../../src/reachability/autotls.js";
+import { autoTlsAddressesOf, autoTlsCertificateFix, configuredForge, forgeDownMessage, isAutoTlsAddress, isForgeFailure, readAutoTlsCertificates } from "../../src/reachability/autotls.js";
 
 const PEER = "12D3KooWKWyr2rBUftSL2mq8ESvrXCAoB12AFMeqfRskkn7dP6J2";
 const SHORT = "/dns4/93-184-216-34.k51qzi5uqu5dtestpeer.libp2p.direct/tcp/4001/tls/ws";
@@ -92,6 +92,14 @@ describe("kubo's AutoTLS certificate", () => {
         const repo = await install({});
         await fs.writeFile(path.join(repo, "config"), "{ half written");
         expect(await readAutoTlsCertificates(repo, now)).toHaveLength(1);
+    });
+
+    // Review on #294: status took the forge from the certificate, and so named libp2p.direct for an address whose certificate is not there yet.
+    it("leaves the forge to kubo's config, certificate or not", async () => {
+        const repo = randomDirectory();
+        await fs.writeFile(path.join(repo, "config"), JSON.stringify({ AutoTLS: { DomainSuffix: "forge.example" } }));
+        expect(await configuredForge(repo)).toBe("forge.example");
+        expect(await configuredForge(randomDirectory())).toBe("libp2p.direct");
     });
 
     it("is none on a repo without one", async () => expect(await readAutoTlsCertificates(randomDirectory(), now)).toEqual([]));

@@ -8,7 +8,7 @@ import { readReachabilityConfig, readReachabilityStatus, type ReachabilityStatus
 import { funnelIngressCheck, type FunnelIngressReport } from "../../../reachability/tailscale.js";
 import { autonatEvidence, browserAddressCheck, checkWssAddresses, formatPeriodicWssCheck, wssHandshakeCheck, type UnmanagedAddress } from "../../../reachability/unmanaged.js";
 import { connectivityVerdict, formatConnectivity, type Connectivity } from "../../../reachability/verdict.js";
-import { readAutoTlsCertificates } from "../../../reachability/autotls.js";
+import { configuredForge, readAutoTlsCertificates } from "../../../reachability/autotls.js";
 import { resolveKuboRepoPath, resolveKuboRpcUrl } from "../../../util.js";
 
 const DECLINED_STATUS_LINE = "Reachability: declined. To turn it on, run: bitsocial reachability setup";
@@ -141,7 +141,8 @@ export default class Status extends Command {
         if (status.domain) this.log(`Domain: ${status.domain}`);
         this.log(`Announced addresses: ${status.addresses.length + status.autoTlsAddresses.length > 0 ? "" : "none"}`);
         for (const address of status.addresses) this.log(`  ${address}`);
-        const forge = status.certificates.find((certificate) => certificate.autoTls)?.forge ?? "libp2p.direct";
+        // From kubo's config and not from the certificate, which may not be there yet.
+        const forge = status.autoTlsAddresses.length > 0 ? await configuredForge(resolveKuboRepoPath(dataPath)) : "";
         for (const address of status.autoTlsAddresses) this.log(`  ${address} (AutoTLS, depends on ${forge})`);
         this.log(`Certificates: ${status.certificates.length > 0 ? "" : "none"}`);
         for (const certificate of status.certificates)

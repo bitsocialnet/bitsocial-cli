@@ -712,6 +712,14 @@ export class ReachabilityRuntime {
         // Setup or disable may have replaced the file since it was read, and what they wrote must stand.
         const latest = await this.readConfig();
         if (JSON.stringify(latest) !== JSON.stringify(config)) return latest ?? config;
+        // Without a record, setup never touched AutoTLS here: the old version left it alone on a node without WSS. So
+        // one that is off was turned off by the operator, and that is kept as the opt-out it is.
+        if (!config.kuboEdits?.autoTls && before.AutoTLS?.Enabled === false) {
+            const optedOut: ReachabilityConfig = { ...config, autoTls: false };
+            await writeReachabilityConfig(this.deps.dataPath, optedOut);
+            this.deps.log("AutoTLS is turned off in kubo's config, and not by setup, so it stays off. To turn it on, run: bitsocial reachability setup --autotls");
+            return optedOut;
+        }
         const applied = await this.saveAndApply(config);
         const after = await this.readKuboConfigFile();
         if (before?.AutoTLS?.Enabled !== true && after?.AutoTLS?.Enabled === true)

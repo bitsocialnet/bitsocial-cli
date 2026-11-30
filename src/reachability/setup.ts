@@ -656,15 +656,16 @@ export async function runReachabilitySetup(options: SetupOptions, deps: SetupDep
             autoTlsVerified = autoTls.verified.length > 0;
             if (autoTls.announced.length === 0)
                 deps.log("kubo has no AutoTLS address yet. It can take some minutes, and never comes if the internet cannot reach kubo's swarm port. The daemon reports it when it arrives, and so does: bitsocial reachability status");
+            // The wait can take a minute. An operator may have run disable during it, which must stand, whether or not
+            // there is anything to write.
+            const latest = await readReachabilityConfig(options.dataPath);
+            if (latest && !latest.enabled) {
+                deps.log("Reachability was disabled while setup was running, so it stays off. To turn it on, run: bitsocial reachability enable");
+                return latest;
+            }
             if (autoTls.announced.join() !== autoTlsAnnounce.join()) {
                 autoTlsAnnounce = autoTls.announced;
-                // The wait can take a minute. An operator may have run disable during it, which must stand.
-                const latest = await readReachabilityConfig(options.dataPath);
                 // Only config.json changes: kubo announces these itself.
-                if (latest && !latest.enabled) {
-                    deps.log("Reachability was disabled while setup was running, so it stays off. To turn it on, run: bitsocial reachability enable");
-                    return latest;
-                }
                 applied = await applyKuboConfig({ ...buildConfig(externalAnnounce, applied.config.serveWss !== false), ...(applied.config.kuboEdits ? { kuboEdits: applied.config.kuboEdits } : {}) }, options, true);
             }
         }
