@@ -2,10 +2,12 @@ import type { ChildProcess } from "child_process";
 import fs from "fs/promises";
 import net from "net";
 import path from "path";
+import { AUTOTLS_CERTIFICATE_WARNING_DAYS, autoTlsAddressesOf, autoTlsCertificateWarning, FORGE_DOWN_AFTER_CHECKS, forgeDownMessage, isForgeFailure, readAutoTlsCertificates } from "./autotls.js";
 import { caddyBinaryPath, caddyfilePath, caddyfileServesDomain, ensureCaddyBinary, generateCaddyfile, isOurCaddyRunning, reloadCaddy, startCaddy, stopCaddy, waitForCertificates } from "./caddy.js";
 import { NO_PUBLIC_ADDRESS_MESSAGE, noPublicAddressFix } from "./checks.js";
 import { detectContainer, isPublicMultiaddr, kuboAutonat, kuboIdentity, type KuboAutonat, lanIpv4FromInterfaces, publicIpsFromInterfaces, publicIpsFromMultiaddrs, shutdownKubo } from "./discovery.js";
 import { bindDeniedGuidance, isBindDenied } from "./guidance.js";
+import { autoTlsDomainSuffix } from "./kubo-config.js";
 import { discoverNatRouter, type NatRouter } from "./nat.js";
 import { applyKuboConfig, modeChangedMessage, modeForAnnounced, resolveDomainRecords, type ResolvedDomain } from "./setup.js";
 import {
@@ -131,6 +133,9 @@ export function judgeName(healthy: boolean, previous: { failingSince?: string; d
 export const staleNameWarning = (address: string, since: string) =>
     `${address} has not pointed at this node since ${since}. It is dropped from the announced addresses after 24 hours. Fix its DNS or run: bitsocial reachability setup`;
 
+// Every WSS address the node has: the ones setup told kubo to announce, and kubo's own AutoTLS ones.
+export const wssAddressesOf = (config: Pick<ReachabilityConfig, "announce" | "autoTlsAnnounce">): string[] => [...new Set([...config.announce, ...(config.autoTlsAnnounce ?? [])])];
+
 export interface RuntimeDependencies {
     dataPath: string;
     kuboRepoPath: string;
@@ -202,6 +207,10 @@ export class ReachabilityRuntime {
     // Announced addresses whose last periodic check was slow or failed, so a recovery is logged once.
     private readonly wssTrouble = new Set<string>();
     private funnelIngressSlow = false;
+    // How many periodic checks in a row an AutoTLS address failed in a way that points at the forge.
+    private readonly forgeFailures = new Map<string, number>();
+    // Tried once per daemon: a kubo without a /tcp listener has nothing to serve AutoTLS on, and would be asked every check.
+    private autoTlsMigrationTried = false;
 
     constructor(deps: RuntimeDependencies) {
         this.deps = deps;
@@ -403,8 +412,16 @@ export class ReachabilityRuntime {
         }
     }
 
+    private readKuboConfigFile(): Promise<any> {
+        // pkc-js may be rewriting this file, so a parse error is as possible as a missing file.
+        return fs
+            .readFile(path.join(this.deps.kuboRepoPath, "config"), "utf-8")
+            .then((text) => JSON.parse(text))
+            .catch(() => undefined);
+    }
+
     private async printAddresses(config: ReachabilityConfig) {
-        this.deps.log(`Browser addresses: ${config.announce.join(", ") || "none (WebTransport only)"}`);
+        this.deps.log(`Browser addresses: ${wssAddressesOf(config).join(", ") || "none (WebTransport only)"}`);
         const names = [...config.publicIps, ...(config.domain ? [config.domain] : [])];
         const certificates = currentCertificates(await readIssuedCertificates(this.deps.dataPath, new Date(this.now())), config.acmeDirectory, names);
         for (const certificate of certificates) this.deps.log(`Certificate for ${certificate.names.join(", ")} expires ${certificate.notAfter}`);
@@ -674,6 +691,49 @@ export class ReachabilityRuntime {
         for (const certificate of certificates)
             if (certificate.hoursLeft < CERTIFICATE_WARNING_HOURS)
                 this.warnThrottled(`certificate:${certificate.names.join()}`, `The certificate for ${certificate.names.join(", ")} has ${certificate.hoursLeft} hours left. Caddy normally renews it long before this, so check that TCP 80 or 443 still reaches this machine.`);
+        if (config.autoTls === false || (config.autoTlsAnnounce ?? []).length === 0) return;
+        // Only the newest counts: kubo keeps the certificate it replaced until it expires.
+        const autoTls = (await readAutoTlsCertificates(this.deps.kuboRepoPath, new Date(this.now()), autoTlsDomainSuffix(await this.readKuboConfigFile()))).at(-1);
+        if (autoTls && autoTls.hoursLeft < AUTOTLS_CERTIFICATE_WARNING_DAYS * 24) this.warnThrottled("certificate:autotls", autoTlsCertificateWarning(autoTls));
+    }
+
+    // Nodes set up before AutoTLS ran next to Caddy have it turned off, and get it back here with one kubo restart (#227).
+    private async migrateAutoTls(config: ReachabilityConfig): Promise<ReachabilityConfig> {
+        if (this.autoTlsMigrationTried || config.autoTls === false || config.kuboEdits?.autoTls?.setTo === true) return config;
+        this.autoTlsMigrationTried = true;
+        const before = await this.readKuboConfigFile();
+        // Unreadable for now, as while pkc-js rewrites it. The next daemon start tries again.
+        if (before === undefined) return config;
+        // Setup or disable may have replaced the file since it was read, and what they wrote must stand.
+        const latest = await this.readConfig();
+        if (JSON.stringify(latest) !== JSON.stringify(config)) return latest ?? config;
+        const applied = await this.saveAndApply(config);
+        const after = await this.readKuboConfigFile();
+        if (before?.AutoTLS?.Enabled !== true && after?.AutoTLS?.Enabled === true)
+            this.deps.log("Turned on kubo's AutoTLS next to the addresses setup configured, so this node gets a second WSS address under libp2p.direct. kubo restarts once for it. To opt out, run: bitsocial reachability setup --no-autotls");
+        return applied;
+    }
+
+    // kubo announces its AutoTLS addresses itself, and they change with the node's IP, so the config follows what kubo
+    // reports. Nothing found says little: kubo shows none for a while after a restart, so the stored ones stay.
+    private async followAutoTlsAddresses(config: ReachabilityConfig): Promise<ReachabilityConfig> {
+        const stored = config.autoTlsAnnounce ?? [];
+        let found: string[];
+        if (config.autoTls === false) found = [];
+        else {
+            const identity = await (this.deps.kuboIdentity ?? (() => kuboIdentity(this.deps.kuboRpcUrl)))();
+            found = identity ? autoTlsAddressesOf(identity.addresses, autoTlsDomainSuffix(await this.readKuboConfigFile())) : [];
+            if (found.length === 0) return config;
+        }
+        if (found.length === stored.length && found.every((address) => stored.includes(address))) return config;
+        // Setup or disable may have replaced the file since it was read, and what they wrote must stand.
+        const latest = await this.readConfig();
+        if (JSON.stringify(latest) !== JSON.stringify(config)) return latest?.enabled ? latest : config;
+        const { autoTlsAnnounce: _previous, ...rest } = config;
+        const next: ReachabilityConfig = { ...rest, ...(found.length > 0 ? { autoTlsAnnounce: found } : {}) };
+        await writeReachabilityConfig(this.deps.dataPath, next);
+        if (found.length > 0) this.deps.log(`kubo announces the AutoTLS address ${found.join(", ")}.`);
+        return next;
     }
 
     // Single-flight: an IP change can outlast the interval, and two at once would fight over kubo's config.
@@ -688,6 +748,9 @@ export class ReachabilityRuntime {
         if (this.stopping) return;
         let config = await this.readConfig();
         if (!config?.enabled) return;
+        config = await this.migrateAutoTls(config);
+        if (!config.enabled) return;
+        config = await this.followAutoTlsAddresses(config);
         // Configs written before the daemon kept mode up to date can disagree with their own addresses.
         const mode = modeForAnnounced(config, await this.domainServedHere(config));
         if (mode !== config.mode) {
@@ -766,7 +829,7 @@ export class ReachabilityRuntime {
         if (this.stopping) return;
         const config = await this.readConfig();
         const treatAsPublic = this.deps.treatAsPublic ?? [];
-        const announced = config?.enabled ? config.announce.filter((address) => isBrowserAddress(address, treatAsPublic)) : [];
+        const announced = config?.enabled ? wssAddressesOf(config).filter((address) => isBrowserAddress(address, treatAsPublic)) : [];
         // With nothing to check, an earlier result describes addresses that are no longer announced.
         if (announced.length === 0) return this.forgetWssChecks();
         const identity = await (this.deps.kuboIdentity ?? (() => kuboIdentity(this.deps.kuboRpcUrl)))();
@@ -787,7 +850,8 @@ export class ReachabilityRuntime {
         if (this.stopping) return;
         // The check takes seconds, and the operator may have disabled reachability or dropped an address meanwhile.
         const current = await this.readConfig();
-        const stillAnnounced = new Set(current?.enabled ? current.announce : []);
+        const stillAnnounced = new Set(current?.enabled ? wssAddressesOf(current) : []);
+        const autoTlsAddresses = current?.autoTlsAnnounce ?? [];
         const addresses = found.filter(({ address }) => stillAnnounced.has(address));
         if (addresses.length === 0) return this.forgetWssChecks();
         const funnelIngress = addresses.some(({ address }) => isFunnelAddress(address)) ? foundIngress : undefined;
@@ -799,11 +863,22 @@ export class ReachabilityRuntime {
             const check = summarizeWssResult(result);
             const description = describeWssCheck(check);
             summary.push(`${result.address} ${description}`);
-            const troubled = check.status === "slow" || check.status === "failed";
+            // A failure that points at the libp2p.direct forge is real wherever the dial came from: public DNS and the
+            // certificate are the same for everyone. It is the forge's only after two checks in a row, and is then
+            // reported as that, not as something wrong with this node.
+            const forgeFailure = autoTlsAddresses.includes(result.address) && isForgeFailure(result);
+            const forgeFailures = forgeFailure ? (this.forgeFailures.get(result.address) ?? 0) + 1 : 0;
+            if (forgeFailure) this.forgeFailures.set(result.address, forgeFailures);
+            else this.forgeFailures.delete(result.address);
+            const troubled = check.status === "slow" || check.status === "failed" || forgeFailure;
             checked[result.address] = { ...check, ...(troubled ? { lastProblemAt: nowIso, lastProblem: description } : {}) };
             // One key per finding, so an address that was slow and then stops working warns about that at once.
             const key = (status: "slow" | "failed") => `wss:${status}:${result.address}`;
-            if (troubled) {
+            if (forgeFailure) {
+                this.wssTrouble.add(result.address);
+                if (forgeFailures >= FORGE_DOWN_AFTER_CHECKS)
+                    this.warnThrottled(`forge:${result.address}`, `${forgeDownMessage(result.address, result.error, (current?.announce ?? []).filter((address) => isBrowserAddress(address, treatAsPublic)))}. ${STATUS_HINT}`);
+            } else if (troubled) {
                 this.wssTrouble.add(result.address);
                 const finding =
                     check.status === "slow"
@@ -814,6 +889,7 @@ export class ReachabilityRuntime {
                 if (this.wssTrouble.delete(result.address)) this.deps.log(`${result.address} completes a handshake in time again${check.handshakeMs === undefined ? "" : ` (${check.handshakeMs} ms)`}.`);
                 this.lastWarned.delete(key("slow"));
                 this.lastWarned.delete(key("failed"));
+                this.lastWarned.delete(`forge:${result.address}`);
             }
         }
         if (funnelIngress?.status === "warn") {
