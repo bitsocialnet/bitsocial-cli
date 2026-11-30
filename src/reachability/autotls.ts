@@ -1,0 +1,50 @@
+import path from "path";
+import { DEFAULT_AUTOTLS_DOMAIN_SUFFIX } from "./kubo-config.js";
+import { readCertificatesUnder, type CertificateInfo } from "./state.js";
+
+// kubo's AutoTLS gives a node a WSS address on its own swarm port, under a name of the libp2p.direct forge (#227).
+// It needs no TCP 443 and nothing in front of kubo, but it depends on that forge: its DNS zone answers for the name,
+// and its registration service is what every certificate renewal goes through.
+
+// kubo renews about 30 days before expiry, so a certificate this close to it means renewal has been failing for weeks.
+export const AUTOTLS_CERTIFICATE_WARNING_DAYS = 14;
+// One failed check can be a resolver hiccup. Two in a row, 15 minutes apart by default, is the forge.
+export const FORGE_DOWN_AFTER_CHECKS = 2;
+
+const withoutPeerId = (address: string) => address.replace(/\/p2p\/[^/]+$/, "");
+const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+// Both shapes kubo announces: /dns4/<ip>.<peer>.<forge>/tcp/<port>/tls/ws, and with AutoTLS.ShortAddrs off
+// /ip4/<ip>/tcp/<port>/tls/sni/<ip>.<peer>.<forge>/ws. A * is a listener's pattern, which nothing can dial.
+export function isAutoTlsAddress(address: string, domainSuffix: string = DEFAULT_AUTOTLS_DOMAIN_SUFFIX): boolean {
+    const bare = withoutPeerId(address);
+    if (bare.includes("*") || address.includes("/p2p-circuit")) return false;
+    const suffix = escaped(domainSuffix);
+    return new RegExp(`^/dns[46]?/[^/]+\\.${suffix}/tcp/\\d+/tls/ws$`).test(bare) || new RegExp(`^/ip[46]/[^/]+/tcp/\\d+/tls/sni/[^/]+\\.${suffix}/ws$`).test(bare);
+}
+
+export const autoTlsAddressesOf = (addresses: string[], domainSuffix: string = DEFAULT_AUTOTLS_DOMAIN_SUFFIX): string[] => [
+    ...new Set(addresses.filter((address) => isAutoTlsAddress(address, domainSuffix)).map(withoutPeerId))
+];
+
+// A failure that points at the forge and not at this node: public DNS has no record for the name, or the certificate
+// kubo serves is not accepted. Either way the connection got as far as it could without the forge's part.
+export function isForgeFailure(result: { status: string; error?: string }): boolean {
+    if (result.status === "ok" || result.error === undefined) return false;
+    return /in public DNS|certificate|CERT_|self.signed/i.test(result.error);
+}
+
+export const forgeDownMessage = (address: string, error: string | undefined, otherWssAddresses: string[]) =>
+    `The AutoTLS address ${address} has stopped working (${error ?? "unknown reason"}), which points at the libp2p.direct service it depends on and not at this node. It stays announced and works again when that service does. ` +
+    (otherWssAddresses.length > 0
+        ? `Browsers still have ${otherWssAddresses.join(", ")}`
+        : "This node has no other WSS address. To add one on this machine's own IP, run: bitsocial reachability setup");
+
+export const autoTlsCertificateWarning = (certificate: CertificateInfo) =>
+    `The AutoTLS certificate for ${certificate.names.join(", ")} has ${Math.floor(certificate.hoursLeft / 24)} days left. kubo normally renews it about 30 days before it expires, through the libp2p.direct service, so renewal is failing. The address stops working when the certificate expires. To have a WSS address that does not depend on that service, run: bitsocial reachability setup`;
+
+// kubo keeps them under <repo>/p2p-forge-certs, in the layout Caddy uses.
+export async function readAutoTlsCertificates(kuboRepoPath: string, now: Date = new Date(), domainSuffix: string = DEFAULT_AUTOTLS_DOMAIN_SUFFIX): Promise<CertificateInfo[]> {
+    const certificates = await readCertificatesUnder(path.join(kuboRepoPath, "p2p-forge-certs", "certificates"), now);
+    return certificates.filter((certificate) => certificate.names.some((name) => name.toLowerCase().endsWith(`.${domainSuffix.toLowerCase()}`)));
+}

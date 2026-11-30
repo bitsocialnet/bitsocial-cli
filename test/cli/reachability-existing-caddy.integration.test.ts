@@ -108,11 +108,12 @@ describe("another Caddy already holds the HTTPS port, no domain given", { timeou
         expect(firstRun.stdout).toContain("--announce /ip4/127.0.0.1/tcp/");
     });
 
-    it("touched only the UDP 443 listeners in kubo", async () => {
+    it("added only the UDP 443 listeners and the AutoTLS ones in kubo", async () => {
         const after = await repoConfig();
         const addedSwarm = after.Addresses.Swarm.filter((address: string) => !before.Addresses.Swarm.includes(address));
-        expect(addedSwarm.every((address: string) => address.includes("/udp/443/"))).toBe(true);
-        expect(addedSwarm.length).toBeGreaterThan(0);
+        expect(addedSwarm.every((address: string) => address.includes("/udp/443/") || address.endsWith("/tls/sni/*.libp2p.direct/ws"))).toBe(true);
+        expect(addedSwarm.some((address: string) => address.includes("/udp/443/"))).toBe(true);
+        expect(addedSwarm.some((address: string) => address.endsWith("/tls/sni/*.libp2p.direct/ws"))).toBe(true);
         expect(after.Swarm.AddrFilters).toEqual(before.Swarm.AddrFilters);
         expect(after.AutoTLS).toEqual(before.AutoTLS);
         expect(after.Addresses.AppendAnnounce).toEqual(before.Addresses.AppendAnnounce);

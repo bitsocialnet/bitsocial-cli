@@ -7,18 +7,13 @@ import { isFunnelAddress, type FunnelIngressReport } from "./tailscale.js";
 
 export const REACHABILITY_CONFIG_VERSION = 1;
 
-const REACHABILITY_MODES = [
-    "webtransport-only",
-    "ip",
-    "domain",
-    "ip+domain",
-    "reverse-proxy",
-    "ip+reverse-proxy",
-    "domain+reverse-proxy",
-    "ip+domain+reverse-proxy"
-] as const;
+const SERVED_MODES = ["ip", "domain", "ip+domain", "reverse-proxy", "ip+reverse-proxy", "domain+reverse-proxy", "ip+domain+reverse-proxy"] as const;
+type ServedMode = (typeof SERVED_MODES)[number];
 
-export type ReachabilityMode = (typeof REACHABILITY_MODES)[number];
+// What gives the node its WSS addresses. "autotls" is kubo's own address under the libp2p.direct forge, alone or next to the others.
+export type ReachabilityMode = "webtransport-only" | ServedMode | "autotls" | `${ServedMode}+autotls`;
+
+const REACHABILITY_MODES: ReachabilityMode[] = ["webtransport-only", ...SERVED_MODES, "autotls", ...SERVED_MODES.map((mode) => `${mode}+autotls` as const)];
 
 // Written by setup, enable and disable, and by the daemon when an IP change alters the addresses.
 export interface ReachabilityConfig {
@@ -37,6 +32,10 @@ export interface ReachabilityConfig {
     externalAnnounce?: string[];
     // Names the daemon stopped announcing after 24 hours of failure, restored when they recover.
     droppedAnnounce?: string[];
+    // False when the operator opted out of AutoTLS with `setup --no-autotls`.
+    autoTls?: boolean;
+    // The AutoTLS addresses kubo was last seen announcing. kubo announces them itself, so they are not in `announce`.
+    autoTlsAnnounce?: string[];
     staging: boolean;
     acmeDirectory: string;
     caddyAdminPort: number;
@@ -87,6 +86,8 @@ export interface ReachabilityStatus {
     enabled: boolean;
     mode: ReachabilityMode | null;
     addresses: string[];
+    // kubo's own AutoTLS addresses, which it announces without being told to.
+    autoTlsAddresses: string[];
     wsPort: number | null;
     domain: string | null;
     staging: boolean;
@@ -123,6 +124,8 @@ function assertValidConfig(parsed: any, configPath: string): asserts parsed is R
     if (parsed.domain !== undefined && typeof parsed.domain !== "string") fail("domain must be a string");
     if (parsed.externalAnnounce !== undefined && !isStringArray(parsed.externalAnnounce)) fail("externalAnnounce must be a list of multiaddrs");
     if (parsed.droppedAnnounce !== undefined && !isStringArray(parsed.droppedAnnounce)) fail("droppedAnnounce must be a list of multiaddrs");
+    if (parsed.autoTls !== undefined && typeof parsed.autoTls !== "boolean") fail("autoTls must be a boolean");
+    if (parsed.autoTlsAnnounce !== undefined && !isStringArray(parsed.autoTlsAnnounce)) fail("autoTlsAnnounce must be a list of multiaddrs");
     if (typeof parsed.staging !== "boolean") fail("staging must be a boolean");
     if (typeof parsed.acmeDirectory !== "string") fail("acmeDirectory must be a URL");
     if (!Number.isInteger(parsed.caddyAdminPort)) fail("caddyAdminPort must be a port number");
@@ -251,8 +254,11 @@ function certificateNames(certificate: X509Certificate): string[] {
 }
 
 // Caddy stores certificates at <data>/certificates/<ca>/<name>/<name>.crt.
-export async function readIssuedCertificates(dataPath: string, now: Date = new Date()): Promise<CertificateInfo[]> {
-    const certificatesRoot = path.join(caddyDataDir(dataPath), "certificates");
+export const readIssuedCertificates = (dataPath: string, now: Date = new Date()): Promise<CertificateInfo[]> =>
+    readCertificatesUnder(path.join(caddyDataDir(dataPath), "certificates"), now);
+
+// kubo's AutoTLS keeps its certificates in the same layout, under its own repo.
+export async function readCertificatesUnder(certificatesRoot: string, now: Date = new Date()): Promise<CertificateInfo[]> {
     let entries: { name: string; parentPath: string; isFile(): boolean }[];
     try {
         entries = await fs.readdir(certificatesRoot, { recursive: true, withFileTypes: true });
@@ -303,11 +309,12 @@ export async function readReachabilityStatus(dataPath: string, now: Date = new D
         enabled: config?.enabled ?? false,
         mode: config?.mode ?? null,
         addresses: config?.enabled ? config.announce : [],
+        autoTlsAddresses: config?.enabled ? (config.autoTlsAnnounce ?? []) : [],
         wsPort: config?.wsPort ?? null,
         domain: config?.domain ?? null,
         staging: config?.staging ?? false,
         certificates,
-        lastChecks: lastChecks && withCurrentWssChecks(lastChecks, config?.enabled ? config.announce : []),
+        lastChecks: lastChecks && withCurrentWssChecks(lastChecks, config?.enabled ? [...config.announce, ...(config.autoTlsAnnounce ?? [])] : []),
         declined: config === undefined && (await isReachabilityDeclined(dataPath))
     };
 }

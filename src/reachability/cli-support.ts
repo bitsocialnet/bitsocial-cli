@@ -23,7 +23,9 @@ export function testOverrides(env: NodeJS.ProcessEnv): SetupOptions["overrides"]
         ...(publicIps ? { publicIps: publicIps.split(",") } : {}),
         ...(httpsPort ? { httpsPort } : {}),
         ...(httpPort ? { httpPort } : {}),
-        ...(wsPort ? { wsPort } : {})
+        ...(wsPort ? { wsPort } : {}),
+        // The public address is a stand-in here, and AutoTLS registers only on a real one, so by default there is no wait.
+        autoTlsWaitMs: number(env["BITSOCIAL_TEST_REACHABILITY_AUTOTLS_WAIT_MS"]) ?? 0
     };
 }
 

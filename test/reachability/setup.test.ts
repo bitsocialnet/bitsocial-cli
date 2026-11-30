@@ -50,7 +50,10 @@ it.each([
     [{ ip: true, domain: false, proxy: false }, "ip"],
     [{ ip: false, domain: true, proxy: false }, "domain"],
     [{ ip: false, domain: false, proxy: true }, "reverse-proxy"],
-    [{ ip: false, domain: false, proxy: false }, "webtransport-only"]
+    [{ ip: false, domain: false, proxy: false }, "webtransport-only"],
+    [{ ip: false, domain: false, proxy: false, autoTls: true }, "autotls"],
+    [{ ip: true, domain: false, proxy: false, autoTls: true }, "ip+autotls"],
+    [{ ip: true, domain: true, proxy: true, autoTls: true }, "ip+domain+reverse-proxy+autotls"]
 ] as const)("deriveMode(%j) is %s", (parts, mode) => expect(deriveMode(parts)).toBe(mode));
 
 describe("per-OS guidance", () => {
@@ -296,7 +299,9 @@ describe("a setup run that cannot issue any certificate", () => {
             // A Caddy that cannot run, which is a real failure on every OS.
             ensureCaddy: async () => path.join(dataPath, "no-such-caddy"),
             resolveDomain: async () => ({ v4: [], v6: [] }),
-            dial: async (address) => (dialed.push(address), { peerId: "peer" })
+            dial: async (address) => (dialed.push(address), { peerId: "peer" }),
+            // No AutoTLS address ever comes from a fake kubo, so tests that want the wait set it.
+            autoTlsWaitMs: 0
         };
         const snapshot = async () => ({
             config: await readReachabilityConfig(dataPath),
@@ -664,6 +669,76 @@ describe("a setup run that cannot issue any certificate", () => {
             expect(logs.join("\n")).toContain(FUNNEL);
         });
 
+        // #227: kubo's own AutoTLS address is a WSS address too, and needs no TCP 443.
+        describe("with a working AutoTLS address (#227)", () => {
+            const AUTOTLS = "/dns4/93-184-216-35.k51qzi5uqu5dtestpeer.libp2p.direct/tcp/4001/tls/ws";
+            const announcing = (addresses: string[] = [`${AUTOTLS}/p2p/peer`]): Partial<SetupDependencies> => ({ kuboIdentity: async () => ({ peerId: "peer", addresses }) });
+
+            it("plain setup that cannot ask: counts as done, says the IP address is optional, and needs no answer", async () => {
+                const { options, deps, logs, warnings, dialed, snapshot } = await prepareDenied();
+                const result = await runReachabilitySetup(options(WITH_PUBLIC_IP), { ...deps, ...announcing() });
+                expect(result).toMatchObject({ enabled: true, mode: "autotls", announce: [], autoTlsAnnounce: [AUTOTLS] });
+                expect((await snapshot()).config).toMatchObject({ mode: "autotls", autoTlsAnnounce: [AUTOTLS] });
+                expect(dialed).toEqual([`${AUTOTLS}/p2p/peer`]);
+                const text = logs.join("\n");
+                expect(text).toContain(`Verified the AutoTLS address ${AUTOTLS}`);
+                expect(text).toContain("AutoTLS is working");
+                expect(text).toContain("optional and only adds redundancy");
+                expect(text).toContain("setcap");
+                expect(text).not.toContain(FUNNEL);
+                expect(warnings.join("\n")).not.toContain("Browsers cannot reach this node over WSS yet");
+            });
+
+            it("still offers the permission, and says in the question that it is optional", async () => {
+                const { options, deps, questions, answering } = await prepareDenied();
+                const result = await runReachabilitySetup(options(WITH_PUBLIC_IP), { ...deps, ...answering(false), ...announcing() });
+                expect(questions).toHaveLength(1);
+                expect(questions[0]).toContain("AutoTLS already gives this node a WSS address, so this step is optional");
+                expect(questions[0]).toContain("setcap");
+                expect(result.mode).toBe("autotls");
+            });
+
+            it("waits for an address that arrives after kubo restarts", async () => {
+                const { options, deps, logs } = await prepareDenied();
+                let asked = 0;
+                const kuboIdentity = async () => ({ peerId: "peer", addresses: ++asked > 3 ? [`${AUTOTLS}/p2p/peer`] : [] });
+                const result = await runReachabilitySetup(options(WITH_PUBLIC_IP), { ...deps, kuboIdentity, autoTlsWaitMs: 5_000, autoTlsPollMs: 10 });
+                expect(result.autoTlsAnnounce).toEqual([AUTOTLS]);
+                expect(logs.join("\n")).toContain("Waiting up to a minute for kubo to get its AutoTLS certificate");
+            });
+
+            it("does not fail when no AutoTLS address comes: the node is as it would have been without it", async () => {
+                const { options, deps, logs, warnings } = await prepareDenied();
+                const error = await runReachabilitySetup(options(WITH_PUBLIC_IP), { ...deps, ...announcing([]), autoTlsWaitMs: 30, autoTlsPollMs: 10 }).catch((caught) => caught);
+                expect(error).toBeInstanceOf(NeedsAnswerError);
+                expect(logs.join("\n")).toContain("kubo has no AutoTLS address yet");
+                expect(warnings.join("\n")).toContain("Browsers cannot reach this node over WSS yet");
+            });
+
+            it("an address that fails the handshake is recorded but does not count as WSS", async () => {
+                const { options, deps, warnings } = await prepareDenied();
+                const dial = async () => {
+                    throw new Error("connection refused");
+                };
+                const error = await runReachabilitySetup(options(WITH_PUBLIC_IP), { ...deps, ...announcing(), dial }).catch((caught) => caught);
+                expect(error).toBeInstanceOf(NeedsAnswerError);
+                expect(warnings.join("\n")).toContain(`kubo announces the AutoTLS address ${AUTOTLS}, but a handshake from this machine failed (connection refused)`);
+            });
+
+            it("--no-autotls is remembered, and --autotls turns it back on", async () => {
+                const { options, deps, snapshot } = await prepareDenied();
+                await runReachabilitySetup(options({ ...WITH_PUBLIC_IP, autoTls: false }), { ...deps, ...{ confirm: async () => false, runSudoSetcap: async () => false }, ...announcing() });
+                expect((await snapshot()).config).toMatchObject({ autoTls: false, mode: "webtransport-only" });
+                expect((await snapshot()).config!.autoTlsAnnounce).toBeUndefined();
+                await runReachabilitySetup(options(WITH_PUBLIC_IP), { ...deps, ...{ confirm: async () => false, runSudoSetcap: async () => false }, ...announcing() });
+                expect((await snapshot()).config).toMatchObject({ autoTls: false, mode: "webtransport-only" });
+                await runReachabilitySetup(options({ ...WITH_PUBLIC_IP, autoTls: true }), { ...deps, ...{ confirm: async () => false, runSudoSetcap: async () => false }, ...announcing() });
+                const config = (await snapshot()).config!;
+                expect(config.autoTls).toBeUndefined();
+                expect(config).toMatchObject({ mode: "autotls", autoTlsAnnounce: [AUTOTLS] });
+            });
+        });
+
         it("plain setup on a node its proxy already serves: keeps that address, and says why it has none of its own", async () => {
             const { options, deps, warnings } = await prepareDenied(servingNode({ mode: "reverse-proxy", publicIps: [], announce: [ADDRESS], externalAnnounce: [ADDRESS] }));
             const result = await runReachabilitySetup(options(WITH_PUBLIC_IP), deps);
@@ -853,7 +928,8 @@ describe("a stored domain whose DNS no longer points here", () => {
             ensureCaddy: async () => path.join(dataPath, "no-such-caddy"),
             resolveDomain: async () => ELSEWHERE,
             dial: async () => ({ peerId: "peer" }),
-            certificateTimeoutMs: 0
+            certificateTimeoutMs: 0,
+            autoTlsWaitMs: 0
         };
         const caddyfile = () => fs.readFile(caddyfilePath(dataPath), "utf-8");
         // The daemon's next check, once the record points here again.

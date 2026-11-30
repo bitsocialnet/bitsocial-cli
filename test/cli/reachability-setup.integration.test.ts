@@ -120,7 +120,9 @@ describe("bitsocial reachability setup", { timeout: 240_000 }, () => {
 
     it("wrote the kubo config, and kubo came back listening on the local ws port", async () => {
         const config = JSON.parse(await fs.readFile(path.join(dataPath, ".bitsocial-cli.ipfs", "config"), "utf-8"));
-        expect(config.AutoTLS.Enabled).toBe(false);
+        // AutoTLS stays on next to Caddy, with its listener written out, because kubo would not add it beside ours (#227).
+        expect(config.AutoTLS.Enabled).toBe(true);
+        expect(config.Addresses.Swarm.some((address: string) => address.endsWith("/tls/sni/*.libp2p.direct/ws"))).toBe(true);
         expect(config.Swarm.AddrFilters).not.toContain("/ip4/127.0.0.0/ipcidr/8");
         expect(config.Addresses.AppendAnnounce).toEqual([`/ip4/127.0.0.1/tcp/${httpsPort}/tls/ws`]);
         const stored = JSON.parse(await fs.readFile(path.join(dataPath, "reachability", "config.json"), "utf-8"));

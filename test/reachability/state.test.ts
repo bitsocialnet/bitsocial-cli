@@ -173,6 +173,7 @@ describe("reachability status", () => {
             enabled: false,
             mode: null,
             addresses: [],
+            autoTlsAddresses: [],
             wsPort: null,
             domain: null,
             staging: false,
