@@ -7,7 +7,7 @@ import { caddyBinaryPath, caddyfilePath, caddyfileServesDomain, ensureCaddyBinar
 import { NO_PUBLIC_ADDRESS_MESSAGE, noPublicAddressFix } from "./checks.js";
 import { detectContainer, isPublicMultiaddr, kuboAutonat, kuboIdentity, type KuboAutonat, lanIpv4FromInterfaces, publicIpsFromInterfaces, publicIpsFromMultiaddrs, shutdownKubo } from "./discovery.js";
 import { bindDeniedGuidance, isBindDenied } from "./guidance.js";
-import { autoTlsDomainSuffix } from "./kubo-config.js";
+import { autoTlsDomainSuffix, kuboCanServeAutoTls } from "./kubo-config.js";
 import { discoverNatRouter, type NatRouter } from "./nat.js";
 import { applyKuboConfig, modeChangedMessage, modeForAnnounced, resolveDomainRecords, type ResolvedDomain } from "./setup.js";
 import {
@@ -68,6 +68,9 @@ const autoTlsWaitMinutes = (kuboConfig: any): number | undefined => {
     if (kuboConfig === undefined || enabled === false) return undefined;
     return enabled === true ? 20 : 80;
 };
+// kubo shows its AutoTLS address again within seconds of a restart when it holds the certificate, so this many
+// five-minute checks without one means it has none.
+export const AUTOTLS_DROP_AFTER_MISSING_CHECKS = 3;
 export const UNDECIDED_RECHECK_INTERVAL_MS = HOUR_MS;
 export const DECLINED_MESSAGE = "Reachability is off because it was declined. To turn it on, run: bitsocial reachability setup";
 export const NOT_CONFIGURED_MESSAGE = "Browsers cannot reach this node. To fix that, run: bitsocial reachability setup";
@@ -211,6 +214,8 @@ export class ReachabilityRuntime {
     private readonly forgeFailures = new Map<string, number>();
     // Tried once per daemon: a kubo without a /tcp listener has nothing to serve AutoTLS on, and would be asked every check.
     private autoTlsMigrationTried = false;
+    // How many checks in a row running kubo announced no AutoTLS address while one is on record.
+    private autoTlsMissingChecks = 0;
 
     constructor(deps: RuntimeDependencies) {
         this.deps = deps;
@@ -715,16 +720,22 @@ export class ReachabilityRuntime {
     }
 
     // kubo announces its AutoTLS addresses itself, and they change with the node's IP, so the config follows what kubo
-    // reports. Nothing found says little: kubo shows none for a while after a restart, so the stored ones stay.
+    // reports. A stored address is dropped at once when kubo's config says it cannot serve AutoTLS, as after an
+    // operator turned it off by hand, and after three checks in a row in which running kubo announced none. It stays
+    // while kubo is down, and through a forge outage, during which kubo goes on announcing it.
     private async followAutoTlsAddresses(config: ReachabilityConfig): Promise<ReachabilityConfig> {
         const stored = config.autoTlsAnnounce ?? [];
+        const kuboConfig = config.autoTls === false ? undefined : await this.readKuboConfigFile();
         let found: string[];
-        if (config.autoTls === false) found = [];
+        if (config.autoTls === false || (kuboConfig !== undefined && !kuboCanServeAutoTls(kuboConfig))) found = [];
         else {
             const identity = await (this.deps.kuboIdentity ?? (() => kuboIdentity(this.deps.kuboRpcUrl)))();
-            found = identity ? autoTlsAddressesOf(identity.addresses, autoTlsDomainSuffix(await this.readKuboConfigFile())) : [];
-            if (found.length === 0) return config;
+            if (!identity) return config;
+            found = autoTlsAddressesOf(identity.addresses, autoTlsDomainSuffix(kuboConfig));
+            if (found.length > 0) this.autoTlsMissingChecks = 0;
+            else if (stored.length === 0 || ++this.autoTlsMissingChecks < AUTOTLS_DROP_AFTER_MISSING_CHECKS) return config;
         }
+        this.autoTlsMissingChecks = 0;
         if (found.length === stored.length && found.every((address) => stored.includes(address))) return config;
         // Setup or disable may have replaced the file since it was read, and what they wrote must stand.
         const latest = await this.readConfig();
@@ -733,6 +744,13 @@ export class ReachabilityRuntime {
         const next: ReachabilityConfig = { ...rest, ...(found.length > 0 ? { autoTlsAnnounce: found } : {}) };
         await writeReachabilityConfig(this.deps.dataPath, next);
         if (found.length > 0) this.deps.log(`kubo announces the AutoTLS address ${found.join(", ")}.`);
+        else {
+            this.deps.log("kubo no longer announces an AutoTLS address, so it is no longer counted as one of this node's WSS addresses.");
+            for (const address of stored) {
+                this.forgeFailures.delete(address);
+                this.lastWarned.delete(`forge:${address}`);
+            }
+        }
         return next;
     }
 

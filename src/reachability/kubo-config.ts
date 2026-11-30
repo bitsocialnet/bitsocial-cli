@@ -14,6 +14,15 @@ export const WEBTRANSPORT_SWARM_ADDRESSES = [
 
 export const localWsSwarmAddress = (wsPort: number) => `/ip4/127.0.0.1/tcp/${wsPort}/ws`;
 
+// Whether kubo, started from this config, opens an AutoTLS listener at all, by the rules of its own start-up: AutoTLS
+// not turned off, and either a listener for it written out or, with AutoWSS, a /tcp listener and no /ws listener.
+export function kuboCanServeAutoTls(kuboConfig: any): boolean {
+    if (kuboConfig?.AutoTLS?.Enabled === false) return false;
+    const swarm: string[] = (Array.isArray(kuboConfig?.Addresses?.Swarm) ? kuboConfig.Addresses.Swarm : []).filter((entry: unknown) => typeof entry === "string");
+    if (swarm.some((entry) => entry.includes(`/tls/sni/*.${autoTlsDomainSuffix(kuboConfig)}/ws`))) return true;
+    return kuboConfig?.AutoTLS?.AutoWSS !== false && swarm.some((entry) => /\/tcp\/\d+$/.test(entry)) && !swarm.some((entry) => /\/wss?$/.test(entry));
+}
+
 export const DEFAULT_AUTOTLS_DOMAIN_SUFFIX = "libp2p.direct";
 export const autoTlsDomainSuffix = (kuboConfig: any): string =>
     typeof kuboConfig?.AutoTLS?.DomainSuffix === "string" && kuboConfig.AutoTLS.DomainSuffix ? kuboConfig.AutoTLS.DomainSuffix : DEFAULT_AUTOTLS_DOMAIN_SUFFIX;

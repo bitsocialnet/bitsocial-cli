@@ -1722,10 +1722,18 @@ describe("ReachabilityRuntime", () => {
             await writeReachabilityConfig(dataPath, { ...(optedOut ? config : withoutOptOut), kuboEdits: { ...config.kuboEdits!, autoTls: oldAutoTls } });
             return context;
         };
+        // A node whose kubo has /tcp listeners, so setup's edits include the AutoTLS listeners and AutoTLS.Enabled.
+        const autoTlsNode = async (config: ReachabilityConfig, overrides: Partial<RuntimeDependencies> = {}) => {
+            const context = await setup(undefined, overrides);
+            const { dataPath, kuboRepoPath } = context;
+            await fs.writeFile(path.join(kuboRepoPath, "config"), JSON.stringify({ Addresses: { Swarm: ["/ip4/0.0.0.0/tcp/4001", "/ip6/::/tcp/4001"], AppendAnnounce: [] }, Swarm: {}, AutoTLS: { Enabled: true } }));
+            await applyKuboConfig(config, { dataPath, kuboRepoPath }, true);
+            return context;
+        };
         // A node whose AutoTLS address fails or works as the test says, while its own address always works.
         const watched = async (config: ReachabilityConfig, overrides: Partial<RuntimeDependencies> = {}) => {
             const state = { autoTlsError: undefined as Error | undefined };
-            const context = await setup(config, {
+            const context = await autoTlsNode(config, {
                 kuboIdentity: async () => ({ peerId, addresses: [] as string[] }),
                 record: () => {},
                 dialAddress: async (address) => {
@@ -1761,7 +1769,7 @@ describe("ReachabilityRuntime", () => {
 
         it("records the AutoTLS address kubo announces, shows it in the mode, and keeps it while kubo reports none", async () => {
             let announced = [`${autoTls}/p2p/${peerId}`, `/ip4/${V4}/tcp/4001/p2p/${peerId}`];
-            const { runtime, dataPath, events } = await setup(baseConfig(), { kuboIdentity: async () => ({ peerId, addresses: announced }) });
+            const { runtime, dataPath, events } = await autoTlsNode(baseConfig(), { kuboIdentity: async () => ({ peerId, addresses: announced }) });
             await runtime.runChecks();
             let config = (await readReachabilityConfig(dataPath))!;
             expect(config.autoTlsAnnounce).toEqual([autoTls]);
@@ -1774,6 +1782,63 @@ describe("ReachabilityRuntime", () => {
             config = (await readReachabilityConfig(dataPath))!;
             expect(config.autoTlsAnnounce).toEqual([autoTls]);
             expect(events).not.toContain("restart kubo");
+        });
+
+        // Review on #294: nothing ever removed a stored address, so a node kept counting, dialing and warning about one kubo no longer had.
+        describe("an AutoTLS address kubo no longer has", () => {
+            const tracked = async (identity: () => { peerId: string; addresses: string[] } | undefined) => {
+                const context = await autoTlsNode(withAutoTls(), { kuboIdentity: async () => identity() });
+                const stored = async () => (await readReachabilityConfig(context.dataPath))!;
+                return { ...context, stored };
+            };
+            const DROPPED = "log: kubo no longer announces an AutoTLS address, so it is no longer counted as one of this node's WSS addresses.";
+
+            it("is dropped at once when the operator turned AutoTLS off in kubo's config", async () => {
+                const { runtime, kuboRepoPath, events, stored } = await tracked(() => ({ peerId, addresses: [] }));
+                const kubo = await kuboConfig(kuboRepoPath);
+                await fs.writeFile(path.join(kuboRepoPath, "config"), JSON.stringify({ ...kubo, AutoTLS: { ...kubo.AutoTLS, Enabled: false } }));
+                await runtime.runChecks();
+                expect((await stored()).autoTlsAnnounce).toBeUndefined();
+                expect((await stored()).mode).toBe("ip");
+                expect(events).toContain(DROPPED);
+            });
+
+            it("is dropped at once when kubo's config has no listener left to serve it on", async () => {
+                const { runtime, kuboRepoPath, stored } = await tracked(() => ({ peerId, addresses: [] }));
+                const kubo = await kuboConfig(kuboRepoPath);
+                kubo.Addresses.Swarm = kubo.Addresses.Swarm.filter((entry: string) => !entry.includes("/tls/sni/"));
+                await fs.writeFile(path.join(kuboRepoPath, "config"), JSON.stringify(kubo));
+                await runtime.runChecks();
+                expect((await stored()).autoTlsAnnounce).toBeUndefined();
+            });
+
+            it("is dropped after three checks in a row in which running kubo reported none, and comes back when kubo announces it again", async () => {
+                let addresses: string[] = [];
+                const { runtime, events, stored } = await tracked(() => ({ peerId, addresses }));
+                await runtime.runChecks();
+                await runtime.runChecks();
+                expect((await stored()).autoTlsAnnounce).toEqual([autoTls]);
+                await runtime.runChecks();
+                expect((await stored()).autoTlsAnnounce).toBeUndefined();
+                expect((await stored()).mode).toBe("ip");
+                expect(events.filter((event) => event === DROPPED)).toHaveLength(1);
+                addresses = [`${autoTls}/p2p/${peerId}`];
+                await runtime.runChecks();
+                expect((await stored()).autoTlsAnnounce).toEqual([autoTls]);
+                expect((await stored()).mode).toBe("ip+autotls");
+            });
+
+            it("is kept while kubo is down, and a check in which kubo announced it starts the count again", async () => {
+                let identity: { peerId: string; addresses: string[] } | undefined = undefined;
+                const { runtime, stored } = await tracked(() => identity);
+                for (let check = 0; check < 5; check++) await runtime.runChecks();
+                expect((await stored()).autoTlsAnnounce).toEqual([autoTls]);
+                for (const addresses of [[], [], [`${autoTls}/p2p/${peerId}`], [], []]) {
+                    identity = { peerId, addresses };
+                    await runtime.runChecks();
+                }
+                expect((await stored()).autoTlsAnnounce).toEqual([autoTls]);
+            });
         });
 
         it("dials the AutoTLS address in the periodic check, like setup's own", async () => {
