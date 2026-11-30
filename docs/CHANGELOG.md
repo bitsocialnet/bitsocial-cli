@@ -1,5 +1,50 @@
 # Changelog
 
+## 0.20.0 (2026-11-30)
+
+* test(logs): signal a log file read only after it finishes ([4a2fec2](https://github.com/bitsocialnet/bitsocial-cli/commit/4a2fec2))
+* feat(logs)!: write the daemon log as rotated JSONL and read it in bitsocial logs ([a118736](https://github.com/bitsocialnet/bitsocial-cli/commit/a118736)), closes [#291](https://github.com/bitsocialnet/bitsocial-cli/issues/291)
+* fix(logs)!: read only the files -n needs, and keep characters split across follow reads ([5aaaae0](https://github.com/bitsocialnet/bitsocial-cli/commit/5aaaae0))
+* fix(logs): address review findings on the JSONL daemon log ([c4f1ace](https://github.com/bitsocialnet/bitsocial-cli/commit/c4f1ace))
+* fix(logs): fix duplicate log lines on Windows and the second round of review findings ([5d1c94a](https://github.com/bitsocialnet/bitsocial-cli/commit/5d1c94a))
+* fix(logs): upgrade to pkc-js 0.0.165 and pass the cli's logger root to it ([7a0b4a7](https://github.com/bitsocialnet/bitsocial-cli/commit/7a0b4a7)), closes [#292](https://github.com/bitsocialnet/bitsocial-cli/issues/292)
+  * pkc-js [0.0.165](https://github.com/pkcprotocol/pkc-js/releases/tag/v0.0.165) (2026-11-27)
+    * BREAKING CHANGE(logger): `log` is required wherever pkc-js types a challenge factory, `getChallenge`, a
+    * feat(logger): require the log passed to challenges, page sorts and name resolvers ([#626](https://github.com/pkcprotocol/pkc-js/issues/626)) ([a910aa4](https://github.com/pkcprotocol/pkc-js/commit/a910aa477ed29bc600d10d6ba4e81dca985588c9)), closes [#625](https://github.com/pkcprotocol/pkc-js/issues/625)
+  * pkc-js [0.0.164](https://github.com/pkcprotocol/pkc-js/releases/tag/v0.0.164) (2026-11-27)
+    * feat(logger): per-identifier logs via tagged loggers, pkc.getLogs and a getLogs RPC method ([#506](https://github.com/pkcprotocol/pkc-js/issues/506)) ([14af7b8](https://github.com/pkcprotocol/pkc-js/commit/14af7b80789af3d297a1750ce0ea23b9d9ff91c4)), closes [#493](https://github.com/pkcprotocol/pkc-js/issues/493) [#5f7600cef](https://github.com/pkcprotocol/pkc-js/issues/5f7600cef)
+    * build(deps): upgrade @pkcprotocol/pkc-logger 0.3.0 -> 0.3.1 ([#624](https://github.com/pkcprotocol/pkc-js/issues/624)) ([5dd8d0b](https://github.com/pkcprotocol/pkc-js/commit/5dd8d0be96574fc78232a8c01e73142185e09146))
+  * pkc-js [0.0.163](https://github.com/pkcprotocol/pkc-js/releases/tag/v0.0.163) (2026-11-24)
+    * fix(community): a community loaded by key no longer key-migrates on a name its record claims ([#606](https://github.com/pkcprotocol/pkc-js/issues/606)) ([1855946](https://github.com/pkcprotocol/pkc-js/commit/18559462d4422e972abee9588983419c1314452c))
+  * pkc-js [0.0.162](https://github.com/pkcprotocol/pkc-js/releases/tag/v0.0.162) (2026-11-24)
+    * fix(gateways): sort gateways and pubsub providers by their score ([#487](https://github.com/pkcprotocol/pkc-js/issues/487)) ([41eecf3](https://github.com/pkcprotocol/pkc-js/commit/41eecf3227623c7c785f5d88250906019dd1a847))
+  * pkc-js [0.0.161](https://github.com/pkcprotocol/pkc-js/releases/tag/v0.0.161) (2026-11-24)
+    * fix: raise the libp2p-js per-peer pubsub topic budget and release kubo IPNS subscriptions ([#604](https://github.com/pkcprotocol/pkc-js/issues/604)) ([c3dda5f](https://github.com/pkcprotocol/pkc-js/commit/c3dda5f90b3fbfe3a34051ddbe67535297ede037)), closes [#602](https://github.com/pkcprotocol/pkc-js/issues/602) [#602](https://github.com/pkcprotocol/pkc-js/issues/602)
+  * pkc-js [0.0.160](https://github.com/pkcprotocol/pkc-js/releases/tag/v0.0.160) (2026-11-24)
+    * fix(pages): keep the RPC page state while fetching, and fetch pages of sorts not seen yet ([#609](https://github.com/pkcprotocol/pkc-js/issues/609)) ([2b1c6fc](https://github.com/pkcprotocol/pkc-js/commit/2b1c6fcf6577d0527184c6a02f1b47c9f176d0da))
+* docs(logs): describe the JSONL log files, rotation, the new flags and grep/jq recipes ([1a50306](https://github.com/bitsocialnet/bitsocial-cli/commit/1a50306))
+* build(deps): upgrade @bitsocial/bso-resolver to 0.1.0 ([0342b73](https://github.com/bitsocialnet/bitsocial-cli/commit/0342b73))
+
+
+### BREAKING CHANGE
+
+* daemon log files are now bitsocial_cli_daemon_<start>.jsonl
+(plus .1.jsonl, .2.jsonl... after rotation) holding JSON lines, not
+timestamped text in .log files. bitsocial logs prints
+"[time] [level] namespace [tags] msg" instead of "[time] [stdout|stderr] ...";
+scripts that matched "[stderr] <namespace>:error" should use
+"bitsocial logs --level error", and exact filters can use
+"bitsocial logs --json | jq". Output is no longer colored unless --color
+is passed. DEBUG_DEPTH no longer has any effect. Old .log files are still
+readable with bitsocial logs and count towards the new size limits.
+* two daemons must not share a log directory. Each one
+keeps all files in its --logPath within --logMaxTotalSize by deleting the
+oldest, which can be the other daemon's active file. Setups that followed
+the old "Running a second daemon" example in docs/daemon.md (a second
+--pkcOptions.dataPath but the default log directory) should start the
+second daemon with its own --logPath before upgrading, and read its log
+with "bitsocial logs --logPath <that dir>".
+
 ## <small>0.19.150 (2026-11-27)</small>
 
 * fix(reachability): address review findings on the WSS checks ([ccb4e17](https://github.com/bitsocialnet/bitsocial-cli/commit/ccb4e17))
