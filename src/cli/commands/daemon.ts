@@ -418,7 +418,7 @@ export default class Daemon extends Command {
                 env: pickDaemonEnv()
             });
 
-            // Create BSO name resolvers for .bso/.eth domain resolution
+            // Create BSO name resolvers for .bso name resolution (bso-resolver 0.2.0 no longer resolves .eth)
             const bsoResolvers = createBsoResolvers(flags.chainProviderUrls);
             mergedPkcOptions.nameResolvers = [...(mergedPkcOptions.nameResolvers || []), ...bsoResolvers];
 
