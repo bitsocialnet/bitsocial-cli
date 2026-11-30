@@ -188,11 +188,12 @@ describe("computeKuboConfig when no WSS is served", () => {
         expect(result.Swarm.AddrFilters).toEqual(SERVER_ADDR_FILTERS);
     });
 
-    it("leaves AddrFilters and AutoTLS exactly as they were when the operator opted out of AutoTLS", () => {
+    // Review on #294: without our /ws listener kubo opens its AutoTLS listener by itself, so leaving AutoTLS alone was no opt-out.
+    it("turns AutoTLS off when the operator opted out, and leaves AddrFilters as they were", () => {
         const result = computeKuboConfig(serverProfileConfig(), webTransportOnly({ autoTls: false }), true);
         expect(result.Addresses.Swarm).toEqual([...DEFAULT_SWARM, ...WEBTRANSPORT_SWARM_ADDRESSES]);
         expect(result.Swarm.AddrFilters).toEqual(SERVER_ADDR_FILTERS);
-        expect(result.AutoTLS.Enabled).toBe(true);
+        expect(result.AutoTLS.Enabled).toBe(false);
     });
 
     it("gains the WSS edits when a proxy is added, and loses them again when it is removed", () => {

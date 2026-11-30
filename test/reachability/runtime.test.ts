@@ -1755,7 +1755,7 @@ describe("ReachabilityRuntime", () => {
             expect(migrated.Addresses.Swarm).toContain("/ip4/0.0.0.0/tcp/4001/tls/sni/*.libp2p.direct/ws");
             expect((await readReachabilityConfig(dataPath))!.kuboEdits!.autoTls!.setTo).toBe(true);
             expect(events.filter((event) => event === "restart kubo")).toHaveLength(1);
-            expect(events.some((event) => event.startsWith("log: Turned on kubo's AutoTLS") && event.includes("setup --no-autotls"))).toBe(true);
+            expect(events.some((event) => event.startsWith("log: Turned on kubo's AutoTLS") && event.includes("under libp2p.direct") && event.includes("setup --no-autotls"))).toBe(true);
             await runtime.runChecks();
             expect(events.filter((event) => event === "restart kubo")).toHaveLength(1);
         });
@@ -1766,9 +1766,10 @@ describe("ReachabilityRuntime", () => {
             const { runtime, dataPath, kuboRepoPath, events } = context;
             await fs.writeFile(path.join(kuboRepoPath, "config"), JSON.stringify({ Addresses: { Swarm: ["/ip4/0.0.0.0/tcp/4001"], AppendAnnounce: [] }, Swarm: {}, AutoTLS: { Enabled: false } }));
             const { config } = await applyKuboConfig({ ...baseConfig({ mode: "webtransport-only", announce: [], publicIps: [], serveWss: false }), autoTls: false }, { dataPath, kuboRepoPath }, true);
-            expect(config.kuboEdits!.autoTls).toBeUndefined();
-            const { autoTls: _optOut, ...asTheOldVersionLeftIt } = config;
-            await writeReachabilityConfig(dataPath, asTheOldVersionLeftIt);
+            // The old version kept no record of AutoTLS on such a node, and knew no opt-out.
+            const { autoTls: _optOut, kuboEdits, ...rest } = config;
+            const { autoTls: _record, ...editsWithoutAutoTls } = kuboEdits!;
+            await writeReachabilityConfig(dataPath, { ...rest, kuboEdits: editsWithoutAutoTls });
             await runtime.runChecks();
             const kubo = await kuboConfig(kuboRepoPath);
             expect(kubo.AutoTLS.Enabled).toBe(false);
@@ -1779,6 +1780,17 @@ describe("ReachabilityRuntime", () => {
             // Nor does a later apply, as after an IP change, turn it on.
             await applyKuboConfig((await readReachabilityConfig(dataPath))!, { dataPath, kuboRepoPath }, true);
             expect((await kuboConfig(kuboRepoPath)).AutoTLS.Enabled).toBe(false);
+        });
+
+        // Review on #294: the migration log named libp2p.direct on a node with a forge of the operator's own.
+        it("names the configured forge when it turns AutoTLS on", async () => {
+            const { runtime, kuboRepoPath, events } = await oldNode();
+            const kubo = await kuboConfig(kuboRepoPath);
+            await fs.writeFile(path.join(kuboRepoPath, "config"), JSON.stringify({ ...kubo, AutoTLS: { ...kubo.AutoTLS, DomainSuffix: "forge.example" } }));
+            await runtime.runChecks();
+            const turnedOn = events.find((event) => event.startsWith("log: Turned on kubo's AutoTLS"))!;
+            expect(turnedOn).toContain("under forge.example");
+            expect(turnedOn).not.toContain("libp2p.direct");
         });
 
         it("leaves AutoTLS off on a node whose operator opted out", async () => {

@@ -71,7 +71,7 @@ Either one alone gives browsers WSS. Both is the aim, because they fail independ
 - **Behind NAT** AutoTLS never registers, because the forge has to dial the node first. Nothing breaks: the node just has no AutoTLS address.
 - **Nodes set up by an older version** had AutoTLS turned off. The daemon turns it back on and adds the listeners at its next check, with one kubo restart, and logs it. On a node that served WSS this happens whatever AutoTLS was set to before `setup`, since that value cannot tell an operator's choice from a leftover. On a node without WSS the old version never touched AutoTLS, so one that is off there was turned off by hand: it stays off, and the daemon stores that as the opt-out.
 - **When kubo stops announcing it.** The daemon drops the recorded address, and with it `+autotls` in `mode` and the checks of it, at once when kubo's config says kubo cannot serve AutoTLS (`AutoTLS.Enabled` set to `false` by hand, or no listener left for it), and after three 5-minute checks in a row in which running kubo announced none. It is kept while kubo is down, and through a forge outage, during which kubo goes on announcing it. An address kubo announces again later is recorded again.
-- **Opting out.** `setup --no-autotls` turns AutoTLS off on a node that serves WSS through Caddy or a proxy, and leaves it as it was on a node that does not. The choice is stored as `"autoTls": false` in `config.json`.
+- **Opting out.** `setup --no-autotls` sets `AutoTLS.Enabled` to `false` in kubo's config, whether or not the node serves WSS through Caddy or a proxy, so kubo stops announcing the address. The choice is stored as `"autoTls": false` in `config.json`, and `disable` puts `AutoTLS.Enabled` back as it was.
 - **`AutoTLS.DomainSuffix`** in kubo's config is honoured, for a forge you host yourself. Warnings and `status` then name that forge instead of `libp2p.direct`.
 
 ### `--announce` and this node's own certificate
@@ -180,7 +180,7 @@ All of it comes from one pure function, `computeKuboConfig` in `src/reachability
 | `Addresses.Swarm` | Adds `<listener>/tls/sni/*.libp2p.direct/ws` for every plain `/tcp` listener, unless you already wrote one | kubo does not add its AutoTLS listener next to ours, see [Two WSS addresses](#two-wss-addresses) |
 | `AutoTLS.Enabled` | `true`, or `false` after `--no-autotls` | A value you set by hand afterwards is kept by repairs, plain reruns and `disable`. `setup --autotls` turns it back on |
 
-Until something can terminate WSS, the loopback listener and the `AddrFilters` change are left out. With `--no-autotls` so is `AutoTLS.Enabled`, which then stays as it was.
+Until something can terminate WSS, the loopback listener and the `AddrFilters` change are left out.
 
 `config.json` records exactly what was changed (`kuboEdits`). That tells our entries apart from identical ones you wrote, so `disable` removes only the copies it added and leaves yours alone, along with anything you added while enabled. One exception: a loopback filter you put back is removed again on the next apply, because it blocks the terminator.
 

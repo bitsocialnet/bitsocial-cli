@@ -62,7 +62,7 @@ export interface ReachabilityKuboInput {
     // False when nothing can terminate WSS yet: the loopback listener is not worth adding then, and giving up the
     // loopback filter would cost something and buy nothing.
     serveWss?: boolean;
-    // False when the operator opted out of AutoTLS. kubo then never opens its AutoTLS listener next to ours, so it is turned off.
+    // False when the operator opted out of AutoTLS, which is then turned off.
     autoTls?: boolean;
     kuboEdits?: KuboEditRecord;
 }
@@ -174,10 +174,12 @@ export function planKuboConfig(
         config.Swarm.AddrFilters = withoutEntries(config.Swarm.AddrFilters, [LOOPBACK_ADDR_FILTER]);
     }
 
-    // On, with the listeners above, unless the operator opted out. Opted out, it goes off next to our /ws listener,
-    // where kubo would never serve it, and is left alone otherwise. Explicitly true also skips kubo's hour of
-    // registration delay. Written once per value: a later repair or IP change must not undo an operator's own flip.
-    const wanted = useAutoTls ? true : serveWss ? false : undefined;
+    // On, with the listeners above, unless the operator opted out. Opted out, it goes off: without our /ws listener
+    // kubo would open its AutoTLS listener by itself, so leaving it alone would be no opt-out. With nothing to serve
+    // it on, it goes off next to our /ws listener, where kubo would never serve it, and is left alone otherwise.
+    // Explicitly true also skips kubo's hour of registration delay. Written once per value: a later repair or IP
+    // change must not undo an operator's own flip.
+    const wanted = useAutoTls ? true : reachabilityConfig.autoTls === false || serveWss ? false : undefined;
     let autoTls = previousEdits?.autoTls;
     if (wanted === undefined) {
         if (autoTls) restoreAutoTls(config, autoTls);

@@ -723,7 +723,7 @@ export class ReachabilityRuntime {
         const applied = await this.saveAndApply(config);
         const after = await this.readKuboConfigFile();
         if (before?.AutoTLS?.Enabled !== true && after?.AutoTLS?.Enabled === true)
-            this.deps.log("Turned on kubo's AutoTLS next to the addresses setup configured, so this node gets a second WSS address under libp2p.direct. kubo restarts once for it. To opt out, run: bitsocial reachability setup --no-autotls");
+            this.deps.log(`Turned on kubo's AutoTLS next to the addresses setup configured, so this node gets a second WSS address under ${autoTlsDomainSuffix(before)}. kubo restarts once for it. To opt out, run: bitsocial reachability setup --no-autotls`);
         return applied;
     }
 
