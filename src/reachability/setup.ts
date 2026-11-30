@@ -244,8 +244,9 @@ export async function discoverPublicIps(
 }
 
 const BIND_DENIED_REASON = "Caddy has no permission to bind TCP 443";
-const AUTOTLS_ALREADY_WORKS =
-    "AutoTLS already gives this node a WSS address, so this step is optional: a second address on this machine's own IP only adds redundancy, for when the libp2p.direct service AutoTLS depends on is down.";
+// Asked before anything has dialed the address, so it says what is known: kubo announces it.
+const AUTOTLS_ALREADY_ANNOUNCED =
+    "kubo already announces an AutoTLS address, which setup verifies further on. If it works, this step is optional: a second address on this machine's own IP only adds redundancy, for when the libp2p.direct service AutoTLS depends on is down.";
 const AUTOTLS_WORKS_HINT = (how: string) =>
     `AutoTLS is working, so browsers can reach this node over WSS. A second WSS address on this machine's own IP is optional and only adds redundancy, for when the libp2p.direct service AutoTLS depends on is down. ${how}`;
 
@@ -343,7 +344,7 @@ async function issueCertificates(
         // The caller decides what a denial costs: nothing for an --announce address, which something else serves (#260).
         const denied = (declined: boolean) => ({ issued: [], failure: BIND_DENIED_REASON, bindDenied: { guidance, declined } });
         if (options.announce || deps.inContainer || !deps.confirm || !deps.runSudoSetcap || deps.platform !== "linux") return denied(false);
-        const optional = hasAutoTls ? `${AUTOTLS_ALREADY_WORKS} ` : "";
+        const optional = hasAutoTls ? `${AUTOTLS_ALREADY_ANNOUNCED} ` : "";
         if (!(await deps.confirm(`${optional}Caddy needs permission to bind port 443. Run: ${setcapCommand(binaryPath)} ?`))) return denied(true);
         if (!(await deps.runSudoSetcap(binaryPath))) return denied(false);
     }
@@ -519,11 +520,18 @@ export async function runReachabilitySetup(options: SetupOptions, deps: SetupDep
         ...(options.overrides?.httpPort ? { httpPort: options.overrides.httpPort } : {}),
         ...(options.overrides?.acmeTrustedRootsPath ? { acmeTrustedRootsPath: options.overrides.acmeTrustedRootsPath } : {})
     };
-    const keepServing = (served: ReachabilityConfig, reason: string): ReachabilityConfig => {
+    const keepServing = async (served: ReachabilityConfig, reason: string): Promise<ReachabilityConfig> => {
         const message = `${reason}, so nothing changed and this node still announces ${served.announce.join(", ")}.`;
         if (options.announce) throw new SetupRefusedError(message);
         deps.warn(message);
-        return served;
+        // A choice about AutoTLS made on this run needs none of what failed, so it is applied all the same.
+        if (options.autoTls === undefined || (served.autoTls === false) === autoTlsOptedOut) return served;
+        const { autoTls: _choice, autoTlsAnnounce: storedAutoTls, ...rest } = served;
+        const chosen: ReachabilityConfig = { ...rest, ...(autoTlsOptedOut ? { autoTls: false } : storedAutoTls ? { autoTlsAnnounce: storedAutoTls } : {}) };
+        const next = await applyKuboConfig({ ...chosen, mode: modeForAnnounced(chosen) }, options, true);
+        await restartAndVerifyKubo(next.config, next.kuboConfigChanged, options, deps);
+        deps.log(autoTlsOptedOut ? "AutoTLS is now off for this node." : "AutoTLS is now on for this node.");
+        return next.config;
     };
     // A router not answering says nothing about the address. Storing no IPs would also stop the daemon looking for them.
     if (servedByUs && publicIps.length === 0 && certificateNames.length === 0 && !portBusy) return keepServing(servedByUs, "No public address was found");
@@ -646,8 +654,11 @@ export async function runReachabilitySetup(options: SetupOptions, deps: SetupDep
                 deps.log("kubo has no AutoTLS address yet. It can take some minutes, and never comes if the internet cannot reach kubo's swarm port. The daemon reports it when it arrives, and so does: bitsocial reachability status");
             if (autoTls.announced.join() !== autoTlsAnnounce.join()) {
                 autoTlsAnnounce = autoTls.announced;
+                // The wait can take a minute. An operator may have run disable during it, which must stand.
+                const latest = await readReachabilityConfig(options.dataPath);
                 // Only config.json changes: kubo announces these itself.
-                applied = await applyKuboConfig({ ...buildConfig(externalAnnounce, applied.config.serveWss !== false), ...(applied.config.kuboEdits ? { kuboEdits: applied.config.kuboEdits } : {}) }, options, true);
+                if (latest && !latest.enabled) applied = { config: latest, kuboConfigChanged: false };
+                else applied = await applyKuboConfig({ ...buildConfig(externalAnnounce, applied.config.serveWss !== false), ...(applied.config.kuboEdits ? { kuboEdits: applied.config.kuboEdits } : {}) }, options, true);
             }
         }
     }

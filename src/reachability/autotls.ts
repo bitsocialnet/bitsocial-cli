@@ -39,7 +39,7 @@ export const forgeDownMessage = (address: string, error: string | undefined, oth
     `The AutoTLS address ${address} has stopped working (${error ?? "unknown reason"}), which points at the libp2p.direct service it depends on and not at this node. It stays announced and works again when that service does. ` +
     (otherWssAddresses.length > 0
         ? `Browsers still have ${otherWssAddresses.join(", ")}`
-        : "This node has no other WSS address. To add one on this machine's own IP, run: bitsocial reachability setup");
+        : "This node has no other working WSS address. To add one on this machine's own IP, run: bitsocial reachability setup");
 
 export const isAutoTlsCertificateExpiring = (certificate: CertificateInfo) => certificate.hoursLeft < AUTOTLS_CERTIFICATE_WARNING_DAYS * 24;
 const timeLeft = ({ hoursLeft }: CertificateInfo) => (hoursLeft < 48 ? `${hoursLeft} hours` : `${Math.floor(hoursLeft / 24)} days`);

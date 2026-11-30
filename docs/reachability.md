@@ -244,7 +244,7 @@ An AutoTLS address can fail without anything being wrong on the node. The check 
 | Result | What the daemon does |
 | --- | --- |
 | Such a failure on one check | Only the line in the log file. One failed lookup can be a resolver hiccup |
-| On two checks in a row | Warns on stdout that the AutoTLS address stopped working because of the service it depends on, at most once an hour while it lasts. It names the node's other WSS addresses, or, when AutoTLS was the only one, tells you to run `bitsocial reachability setup` to add one on the machine's own IP |
+| On two checks in a row | Warns on stdout that the AutoTLS address stopped working because of the service it depends on, at most once an hour while it lasts. It names the WSS addresses that passed the same check, or, when none did, tells you to run `bitsocial reachability setup` to add one on the machine's own IP |
 | Any other failure of the AutoTLS address | The same warning as for any address, at once |
 | It works again | Logs it once |
 

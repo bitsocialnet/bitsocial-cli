@@ -1876,6 +1876,21 @@ describe("ReachabilityRuntime", () => {
             expect(events).toContain(`log: ${autoTls} completes a handshake in time again (400 ms).`);
         });
 
+        // Review on #294: what browsers still have is what works now, AutoTLS's other address included, not what is on record.
+        it("names the addresses that still work when the forge fails one AutoTLS address", async () => {
+            const autoTlsV6 = "/dns6/2606-4700--1.k51qzi5uqu5dtestpeer.libp2p.direct/tcp/4001/tls/ws";
+            const { runtime, state, warnings, advance } = await watched(withAutoTls({ mode: "autotls", announce: [], publicIps: [], serveWss: false, autoTlsAnnounce: [autoTls, autoTlsV6] }), {
+                resolveDomain: async () => ({ v4: [V4], v6: [V6] }),
+                treatAsPublic: [V6]
+            });
+            state.autoTlsError = noRecord;
+            await runtime.runWssCheck();
+            advance(WSS_CHECK_INTERVAL_MS);
+            await runtime.runWssCheck();
+            expect(warnings()).toHaveLength(1);
+            expect(warnings()[0]).toContain(`Browsers still have ${autoTlsV6}`);
+        });
+
         it("does not blame the forge for one failed check between two that worked", async () => {
             const { runtime, state, warnings, advance } = await watched(withAutoTls());
             for (const error of [noRecord, undefined, noRecord]) {
@@ -1893,7 +1908,7 @@ describe("ReachabilityRuntime", () => {
             advance(WSS_CHECK_INTERVAL_MS);
             await runtime.runWssCheck();
             expect(warnings()).toHaveLength(1);
-            expect(warnings()[0]).toContain("This node has no other WSS address");
+            expect(warnings()[0]).toContain("This node has no other working WSS address");
             expect(warnings()[0]).toContain("bitsocial reachability setup");
         });
 

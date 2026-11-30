@@ -895,7 +895,8 @@ export class ReachabilityRuntime {
             if (forgeFailure) {
                 this.wssTrouble.add(result.address);
                 if (forgeFailures >= FORGE_DOWN_AFTER_CHECKS)
-                    this.warnThrottled(`forge:${result.address}`, `${forgeDownMessage(result.address, result.error, (current?.announce ?? []).filter((address) => isBrowserAddress(address, treatAsPublic)))}. ${STATUS_HINT}`);
+                    // What works now, not what is on record: another AutoTLS address may still work, and one of setup's may not.
+                    this.warnThrottled(`forge:${result.address}`, `${forgeDownMessage(result.address, result.error, addresses.filter((other) => other.status === "ok").map((other) => other.address))}. ${STATUS_HINT}`);
             } else if (troubled) {
                 this.wssTrouble.add(result.address);
                 const finding =

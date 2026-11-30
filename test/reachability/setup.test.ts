@@ -6,7 +6,7 @@ import { directory as randomDirectory } from "tempy";
 import { describe, expect, it } from "vitest";
 import { caddyfilePath, generateCaddyfile, LETS_ENCRYPT_DIRECTORY, LETS_ENCRYPT_STAGING_DIRECTORY } from "../../src/reachability/caddy.js";
 import { ReachabilityRuntime } from "../../src/reachability/runtime.js";
-import { caddyDataDir, isReachabilityDeclined, readReachabilityConfig, reachabilityDir, writeReachabilityDeclined, type ReachabilityConfig } from "../../src/reachability/state.js";
+import { caddyDataDir, isReachabilityDeclined, readReachabilityConfig, reachabilityDir, writeReachabilityConfig, writeReachabilityDeclined, type ReachabilityConfig } from "../../src/reachability/state.js";
 import { bindDeniedGuidance, busyPortMessage, dnsMismatchMessage, existingServerGuidance, noWssStatement, proxiedAddressTestHint, reverseProxySnippet, tailscaleFunnelGuidance, testCommandHint, unreachableStatement, webTransportNotListeningGuidance } from "../../src/reachability/guidance.js";
 import {
     assertAcmeDirectoryAllowed,
@@ -673,6 +673,11 @@ describe("a setup run that cannot issue any certificate", () => {
         describe("with a working AutoTLS address (#227)", () => {
             const AUTOTLS = "/dns4/93-184-216-35.k51qzi5uqu5dtestpeer.libp2p.direct/tcp/4001/tls/ws";
             const announcing = (addresses: string[] = [`${AUTOTLS}/p2p/peer`]): Partial<SetupDependencies> => ({ kuboIdentity: async () => ({ peerId: "peer", addresses }) });
+            // Announces the address only from the second time kubo is asked, so setup finds it during its wait and has a config to write.
+            const lateAutoTls = () => {
+                let asked = 0;
+                return async () => ({ peerId: "peer", addresses: ++asked > 1 ? [`${AUTOTLS}/p2p/peer`] : [] });
+            };
 
             it("plain setup that cannot ask: counts as done, says the IP address is optional, and needs no answer", async () => {
                 const { options, deps, logs, warnings, dialed, snapshot } = await prepareDenied();
@@ -693,7 +698,10 @@ describe("a setup run that cannot issue any certificate", () => {
                 const { options, deps, questions, answering } = await prepareDenied();
                 const result = await runReachabilitySetup(options(WITH_PUBLIC_IP), { ...deps, ...answering(false), ...announcing() });
                 expect(questions).toHaveLength(1);
-                expect(questions[0]).toContain("AutoTLS already gives this node a WSS address, so this step is optional");
+                // Review on #294: nothing has verified the address yet when the question is asked, so it must not say it works.
+                expect(questions[0]).toContain("kubo already announces an AutoTLS address");
+                expect(questions[0]).toContain("If it works, this step is optional");
+                expect(questions[0]).not.toContain("already gives this node");
                 expect(questions[0]).toContain("setcap");
                 expect(result.mode).toBe("autotls");
             });
@@ -725,6 +733,18 @@ describe("a setup run that cannot issue any certificate", () => {
                 expect(warnings.join("\n")).toContain(`kubo announces the AutoTLS address ${AUTOTLS}, but a handshake from this machine failed (connection refused)`);
             });
 
+            // Review on #294: the wait is long enough for an operator to run disable during it, and that must stand.
+            it("does not turn a node back on that was disabled while setup waited for the address", async () => {
+                const { options, deps, snapshot } = await prepareDenied();
+                const dataPath = options().dataPath;
+                const dial = async () => {
+                    await writeReachabilityConfig(dataPath, { ...(await readReachabilityConfig(dataPath))!, enabled: false });
+                    return { peerId: "peer" };
+                };
+                await runReachabilitySetup(options(WITH_PUBLIC_IP), { ...deps, confirm: async () => false, runSudoSetcap: async () => false, kuboIdentity: lateAutoTls(), autoTlsWaitMs: 5_000, autoTlsPollMs: 10, dial });
+                expect((await snapshot()).config!.enabled).toBe(false);
+            });
+
             it("--no-autotls is remembered, and --autotls turns it back on", async () => {
                 const { options, deps, snapshot } = await prepareDenied();
                 await runReachabilitySetup(options({ ...WITH_PUBLIC_IP, autoTls: false }), { ...deps, ...{ confirm: async () => false, runSudoSetcap: async () => false }, ...announcing() });
@@ -737,6 +757,18 @@ describe("a setup run that cannot issue any certificate", () => {
                 expect(config.autoTls).toBeUndefined();
                 expect(config).toMatchObject({ mode: "autotls", autoTlsAnnounce: [AUTOTLS] });
             });
+        });
+
+        // Review on #294: a run that changes nothing else returned before the choice was stored.
+        it("--no-autotls on a node left as it was, because no public address was found, is still applied and remembered", async () => {
+            const { options, deps, snapshot } = await prepare(servingNode());
+            const result = await runReachabilitySetup(options({ overrides: { publicIps: [] }, autoTls: false }), deps);
+            expect(result.autoTls).toBe(false);
+            expect(result.announce).toEqual(servingNode().announce);
+            expect((await snapshot()).config!.autoTls).toBe(false);
+            const back = await runReachabilitySetup(options({ overrides: { publicIps: [] }, autoTls: true }), deps);
+            expect(back.autoTls).toBeUndefined();
+            expect((await snapshot()).config!.autoTls).toBeUndefined();
         });
 
         it("plain setup on a node its proxy already serves: keeps that address, and says why it has none of its own", async () => {
