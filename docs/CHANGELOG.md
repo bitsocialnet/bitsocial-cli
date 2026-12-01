@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.21.0 (2026-12-01)
+
+* build(deps)!: upgrade @bitsocial/bso-resolver to 0.2.0 ([9e89fb0](https://github.com/bitsocialnet/bitsocial-cli/commit/9e89fb0))
+* build(deps)!: upgrade @pkcprotocol/pkc-js to 0.0.169 ([bc8f5c0](https://github.com/bitsocialnet/bitsocial-cli/commit/bc8f5c0))
+  * pkc-js [0.0.169](https://github.com/pkcprotocol/pkc-js/releases/tag/v0.0.169) (2026-12-01)
+    * BREAKING CHANGE(names): `.bso` is now its own registry contract and no longer an alias of `.eth`, so `x.bso` and `x.eth` have diverged into two different names that can have different owners. Names are compared as exact strings everywhere and no letter case is folded. A comment signed for `x.eth` is not a member of the community `x.bso`, and clients reject any page that carries one, so a `.bso` community has to purge them to stay valid: on upgrade pkc-js purges, once and permanently, the comments signed for a `.eth` community name with the replies under them, and the comment edits and comment moderations signed that way (author bans issued through those moderations end). Back up your communities (the whole data path) before upgrading, since the purged rows cannot be restored any other way. Respell `.eth` entries in `roles`, `exclude.names` and whitelist or blacklist `addresses` to the name the author publishes under. A domain with an uppercase letter in those lists is now rejected on edit. Upgrade communities before clients, and stop any process running an older version on the same data path first.
+    * fix(names): treat x.bso and x.eth as different names ([#640](https://github.com/pkcprotocol/pkc-js/issues/640)) ([769b9b3](https://github.com/pkcprotocol/pkc-js/commit/769b9b38ebfc7fe3f5a95e74944780533f30a28c))
+  * pkc-js [0.0.168](https://github.com/pkcprotocol/pkc-js/releases/tag/v0.0.168) (2026-11-30)
+    * fix(rpc): keep started communities across setSettings and auto-start, end late subscriptions ([#519](https://github.com/pkcprotocol/pkc-js/issues/519)) ([c408d2e](https://github.com/pkcprotocol/pkc-js/commit/c408d2e1709c1a577950c55c3a4ddc90f2d08d48)), closes [#516](https://github.com/pkcprotocol/pkc-js/issues/516) [#517](https://github.com/pkcprotocol/pkc-js/issues/517) [#537](https://github.com/pkcprotocol/pkc-js/issues/537) [#537](https://github.com/pkcprotocol/pkc-js/issues/537) [#632](https://github.com/pkcprotocol/pkc-js/issues/632)
+  * pkc-js [0.0.167](https://github.com/pkcprotocol/pkc-js/releases/tag/v0.0.167) (2026-11-28)
+    * fix: align size limits, signature type, wallet entries and rename validation with the BSIPs ([#621](https://github.com/pkcprotocol/pkc-js/issues/621)) ([fc3eeef](https://github.com/pkcprotocol/pkc-js/commit/fc3eeef2acf8bc781c0358a96cf56ee1dca97a5a)), closes [#485](https://github.com/pkcprotocol/pkc-js/issues/485) [#485](https://github.com/pkcprotocol/pkc-js/issues/485) [#485](https://github.com/pkcprotocol/pkc-js/issues/485) [#619](https://github.com/pkcprotocol/pkc-js/issues/619) [#620](https://github.com/pkcprotocol/pkc-js/issues/620) [#485](https://github.com/pkcprotocol/pkc-js/issues/485) [#485](https://github.com/pkcprotocol/pkc-js/issues/485) [#485](https://github.com/pkcprotocol/pkc-js/issues/485) [#485](https://github.com/pkcprotocol/pkc-js/issues/485) [#485](https://github.com/pkcprotocol/pkc-js/issues/485)
+  * pkc-js [0.0.166](https://github.com/pkcprotocol/pkc-js/releases/tag/v0.0.166) (2026-11-28)
+    * fix(browser): make every client work without crypto.subtle, libp2p-js included ([#581](https://github.com/pkcprotocol/pkc-js/issues/581)) ([74ae687](https://github.com/pkcprotocol/pkc-js/commit/74ae687f57ccfefe79955faefbedaadb16afde73)), closes [#506](https://github.com/pkcprotocol/pkc-js/issues/506)
+
+
+### BREAKING CHANGE
+
+* the daemon resolves only .bso names. A .eth name is no
+longer resolved, so a community or author addressed by a .eth name has
+to be addressed by its .bso name or its public key instead.
+--chainProviderUrls still takes Ethereum mainnet RPC URLs.
+* x.bso and x.eth are now different names. Back up the
+whole data path before upgrading: on its first start the daemon
+permanently purges, from each community, the comments signed for a .eth
+community name with the replies under them, and the comment edits and
+comment moderations signed that way, which ends the author bans those
+moderations carried. Respell .eth entries in roles and in challenge
+exclude names and address lists to the name the author publishes
+under. A domain with an uppercase letter in those lists is rejected on
+edit. Stop any older daemon on the same data path first.
+
 ## <small>0.20.1 (2026-11-30)</small>
 
 * fix(reachability): address review findings on setup's AutoTLS handling ([fc48349](https://github.com/bitsocialnet/bitsocial-cli/commit/fc48349))
