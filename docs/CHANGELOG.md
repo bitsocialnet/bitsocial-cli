@@ -1,5 +1,23 @@
 # Changelog
 
+## <small>0.20.1 (2026-11-30)</small>
+
+* fix(reachability): address review findings on setup's AutoTLS handling ([fc48349](https://github.com/bitsocialnet/bitsocial-cli/commit/fc48349))
+* fix(reachability): drop a recorded AutoTLS address that kubo no longer announces ([5743342](https://github.com/bitsocialnet/bitsocial-cli/commit/5743342))
+* fix(reachability): end setup when the node was disabled during its AutoTLS wait ([67962e8](https://github.com/bitsocialnet/bitsocial-cli/commit/67962e8))
+* fix(reachability): give the AutoTLS certificate its own expiry check, and honour a custom forge ([dc77ee9](https://github.com/bitsocialnet/bitsocial-cli/commit/dc77ee9))
+* fix(reachability): keep AutoTLS off where the operator turned it off on a node without WSS ([46f29e6](https://github.com/bitsocialnet/bitsocial-cli/commit/46f29e6))
+* fix(reachability): let an explicit --autotls override an AutoTLS.Enabled set by hand ([8eb8c50](https://github.com/bitsocialnet/bitsocial-cli/commit/8eb8c50))
+* fix(reachability): make --no-autotls turn AutoTLS off on a node without WSS too ([4bfc6b1](https://github.com/bitsocialnet/bitsocial-cli/commit/4bfc6b1))
+* fix(reachability): make setup's AutoTLS handling hold up on a node left as it was ([36ea8a8](https://github.com/bitsocialnet/bitsocial-cli/commit/36ea8a8))
+* fix(reachability): name the configured forge in AutoTLS warnings ([4a638ae](https://github.com/bitsocialnet/bitsocial-cli/commit/4a638ae))
+* fix(reachability): stop the daemon's check when the node is disabled during its AutoTLS step ([91f9d37](https://github.com/bitsocialnet/bitsocial-cli/commit/91f9d37))
+* fix(reachability): survive a half-written kubo config, and name the configured forge in setup ([83e784d](https://github.com/bitsocialnet/bitsocial-cli/commit/83e784d))
+* docs(reachability): describe the two WSS addresses and what happens when the forge is down ([f1db43b](https://github.com/bitsocialnet/bitsocial-cli/commit/f1db43b))
+* feat(reachability): count a verified AutoTLS address as WSS in setup and status ([e575f04](https://github.com/bitsocialnet/bitsocial-cli/commit/e575f04))
+* feat(reachability): keep AutoTLS on next to Caddy by writing its listener out ([7dc81b3](https://github.com/bitsocialnet/bitsocial-cli/commit/7dc81b3))
+* feat(reachability): migrate old nodes to AutoTLS and report a forge outage from the daemon ([2c08c8b](https://github.com/bitsocialnet/bitsocial-cli/commit/2c08c8b))
+
 ## 0.20.0 (2026-11-30)
 
 * test(logs): signal a log file read only after it finishes ([4a2fec2](https://github.com/bitsocialnet/bitsocial-cli/commit/4a2fec2))
