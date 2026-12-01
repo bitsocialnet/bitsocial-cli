@@ -2,7 +2,7 @@ import { describe, it, expect, afterEach } from "vitest";
 import { createBsoResolvers, loggableNameResolvers, redactProviderUrl } from "../../dist/common-utils/resolvers.js";
 import { PKCLogger } from "../../dist/util.js";
 
-// bso-resolver 0.1.0 requires the caller's log, which pkc-js passes in the daemon
+// bso-resolver (since 0.1.0) requires the caller's log, which pkc-js passes in the daemon
 const log = PKCLogger({ namespace: "bitsocial-cli:test:resolvers" });
 
 describe("createBsoResolvers", () => {
@@ -36,10 +36,11 @@ describe("createBsoResolvers", () => {
         expect(resolvers[0].provider).toBe("https://mainnet.infura.io/v3/KEY");
     });
 
-    it("canResolve returns true for .bso and .eth names", () => {
+    // bso-resolver 0.2.0 reads the BSIP-13 registry and no longer looks names up in ENS
+    it("canResolve returns true for .bso names only, not .eth", () => {
         resolvers = createBsoResolvers();
         expect(resolvers[0].canResolve({ name: "example.bso" })).toBe(true);
-        expect(resolvers[0].canResolve({ name: "example.eth" })).toBe(true);
+        expect(resolvers[0].canResolve({ name: "example.eth" })).toBe(false);
         expect(resolvers[0].canResolve({ name: "example.com" })).toBe(false);
         expect(resolvers[0].canResolve({ name: "example" })).toBe(false);
     });
