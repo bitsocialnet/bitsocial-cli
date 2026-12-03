@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.22.0 (2026-12-03)
+
+* docs(challenges): name the errors of an edit refused by an unloadable challenge ([af1b4e4](https://github.com/bitsocialnet/bitsocial-cli/commit/af1b4e4))
+* test(challenge): use evm-contract-challenge instead of mintpass ([b326be7](https://github.com/bitsocialnet/bitsocial-cli/commit/b326be7))
+* build(deps)!: upgrade @pkcprotocol/pkc-js to 0.0.171 ([835712d](https://github.com/bitsocialnet/bitsocial-cli/commit/835712d))
+  * pkc-js [0.0.171](https://github.com/pkcprotocol/pkc-js/releases/tag/v0.0.171) (2026-12-01)
+    * BREAKING CHANGE(challenges): getChallenge and validateChallengeSettings no longer receive challengeSettings.
+    * feat(challenges): challenge hooks get the community and challengeIndex, not challengeSettings ([#651](https://github.com/pkcprotocol/pkc-js/issues/651)) ([c23d63e](https://github.com/pkcprotocol/pkc-js/commit/c23d63e326ba5936c2d9005038e107cd0ee172a0)), closes [#649](https://github.com/pkcprotocol/pkc-js/issues/649) [#650](https://github.com/pkcprotocol/pkc-js/issues/650)
+    * perf(db): make the migration's duplicate-signature sweep linear ([#655](https://github.com/pkcprotocol/pkc-js/issues/655)) ([a292529](https://github.com/pkcprotocol/pkc-js/commit/a292529115ce5cf920201344b9d6974ffd494534)), closes [#652](https://github.com/pkcprotocol/pkc-js/issues/652) [#652](https://github.com/pkcprotocol/pkc-js/issues/652)
+  * pkc-js [0.0.170](https://github.com/pkcprotocol/pkc-js/releases/tag/v0.0.170) (2026-12-01)
+    * perf(community): apply own subscribes to the shared pubsub topic list, do not read it again ([#637](https://github.com/pkcprotocol/pkc-js/issues/637)) ([be36e48](https://github.com/pkcprotocol/pkc-js/commit/be36e48c72bd645ffed8d043d3c2f697e4c22cab))
+    * perf(community): give each kubo pubsub subscription a connection of its own, outside any pool ([#639](https://github.com/pkcprotocol/pkc-js/issues/639)) ([302b03a](https://github.com/pkcprotocol/pkc-js/commit/302b03ae8ee904e0421b9bfb5e5613b30dc7789a))
+    * perf: replace lru-cache with an own cache that allocates per entry ([#638](https://github.com/pkcprotocol/pkc-js/issues/638)) ([74da502](https://github.com/pkcprotocol/pkc-js/commit/74da5029ff2385360dd3dd46e55c379c62cc070b))
+
+
+### BREAKING CHANGE
+
+* challenge packages no longer receive challengeSettings in
+getChallenge and validateChallengeSettings. A package that reads it there
+can reject valid settings, fail publications or ignore its configured
+options, so check that your installed challenge packages support pkc-js
+0.0.171 before upgrading. Every community edit now validates all of
+settings.challenges, so an edit is refused while any entry is rejected or
+names a package that is not installed, even if the edit changes something
+else. Fix or remove that entry first.
+
 ## 0.21.0 (2026-12-01)
 
 * build(deps)!: upgrade @bitsocial/bso-resolver to 0.2.0 ([9e89fb0](https://github.com/bitsocialnet/bitsocial-cli/commit/9e89fb0))
