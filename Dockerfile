@@ -7,7 +7,15 @@ RUN corepack enable npm && corepack prepare npm@11.13.0 --activate
 WORKDIR /app
 
 COPY package.json package-lock.json ./
-RUN npm ci --ignore-scripts --network-timeout 600000 && npm pkg delete scripts.postinstall && npm rebuild && npm cache clean --force
+# npm does not retry a download that stalls after it started: it fails with EIDLETIMEOUT once --fetch-timeout has
+# passed. So retry npm ci itself. The timeout stays at npm's default of 5 minutes, because npm ci can take 18 minutes
+# in the emulated arm64 build and a shorter one could fail it without a stall. Issue #300.
+RUN for attempt in 1 2 3; do \
+        npm ci --ignore-scripts && break; \
+        [ "$attempt" = 3 ] && exit 1; \
+        echo "npm ci failed (attempt $attempt of 3), retrying"; sleep 10; \
+    done && \
+    npm pkg delete scripts.postinstall && npm rebuild && npm cache clean --force
 
 COPY src/ src/
 COPY bin/ bin/
@@ -28,7 +36,14 @@ RUN corepack enable npm && corepack prepare npm@11.13.0 --activate
 WORKDIR /app
 
 COPY package.json package-lock.json ./
-RUN npm pkg delete scripts.prepare scripts.postinstall && npm ci --omit=dev --ignore-scripts --network-timeout 600000 && npm rebuild && npm cache clean --force
+# Same retry as in the builder stage.
+RUN npm pkg delete scripts.prepare scripts.postinstall && \
+    for attempt in 1 2 3; do \
+        npm ci --omit=dev --ignore-scripts && break; \
+        [ "$attempt" = 3 ] && exit 1; \
+        echo "npm ci failed (attempt $attempt of 3), retrying"; sleep 10; \
+    done && \
+    npm rebuild && npm cache clean --force
 
 # ---- Runtime stage ----
 FROM node:22-slim
