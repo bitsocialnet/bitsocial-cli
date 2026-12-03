@@ -115,7 +115,7 @@ async function publishCommentWithChallenge(opts: {
 // Skipped on Windows: npm install for this challenge package is extremely slow on Windows CI
 // (NTFS + Windows Defender overhead with hundreds of transitive deps + sqlite3 native compilation).
 // The same logic is covered by Ubuntu and macOS CI runs.
-describe.skipIf(process.platform === "win32")("@bitsocial/mintpass-challenge integration tests", { timeout: 720_000 }, () => {
+describe.skipIf(process.platform === "win32")("@bitsocial/evm-contract-challenge integration tests", { timeout: 720_000 }, () => {
     let daemonProcess: ManagedChildProcess | undefined;
     let pkc: PKCInstance;
     let dataPath: string;
@@ -123,10 +123,10 @@ describe.skipIf(process.platform === "win32")("@bitsocial/mintpass-challenge int
     beforeAll(async () => {
         dataPath = randomDirectory();
 
-        // Install the real @bitsocial/mintpass-challenge package from npm
-        const installResult = await runBitsocialChallenge(["install", "@bitsocial/mintpass-challenge", "--pkcOptions.dataPath", dataPath], undefined, 420_000);
+        // Install the real @bitsocial/evm-contract-challenge package from npm
+        const installResult = await runBitsocialChallenge(["install", "@bitsocial/evm-contract-challenge", "--pkcOptions.dataPath", dataPath], undefined, 420_000);
         expect(installResult.exitCode).toBe(0);
-        expect(installResult.stdout).toContain("added @bitsocial/mintpass-challenge");
+        expect(installResult.stdout).toContain("added @bitsocial/evm-contract-challenge");
 
         // Start daemon — it handles kubo, RPC, and webui internally. Dynamic ports + retry guard
         // against the macOS ephemeral-range bind race (issue #87); the seeded dataPath is reused
@@ -157,23 +157,23 @@ describe.skipIf(process.platform === "win32")("@bitsocial/mintpass-challenge int
         await stopPkcDaemon(daemonProcess);
     });
 
-    it("daemon loads @bitsocial/mintpass-challenge on startup", () => {
-        expect(daemonProcess?.capturedStdout).toContain("@bitsocial/mintpass-challenge");
+    it("daemon loads @bitsocial/evm-contract-challenge on startup", () => {
+        expect(daemonProcess?.capturedStdout).toContain("@bitsocial/evm-contract-challenge");
     });
 
-    it("challenge list includes @bitsocial/mintpass-challenge", { timeout: 120_000 }, async () => {
+    it("challenge list includes @bitsocial/evm-contract-challenge", { timeout: 120_000 }, async () => {
         const listResult = await runBitsocialChallenge(["list", "--pkcOptions.dataPath", dataPath]);
         expect(listResult.exitCode).toBe(0);
-        expect(listResult.stdout).toContain("@bitsocial/mintpass-challenge");
+        expect(listResult.stdout).toContain("@bitsocial/evm-contract-challenge");
     });
 
-    it("challenge reload endpoint includes @bitsocial/mintpass-challenge", { timeout: 120_000 }, async () => {
+    it("challenge reload endpoint includes @bitsocial/evm-contract-challenge", { timeout: 120_000 }, async () => {
         const reloadRes = await fetch(`http://localhost:${RPC_PORT}/api/challenges/reload`, { method: "POST" });
         expect(reloadRes.status).toBe(200);
         const reloadBody = (await reloadRes.json()) as { ok: boolean; challenges: string[] };
         expect(reloadBody.ok).toBe(true);
         // Entries are name@version strings; the installed version follows npm's latest
-        expect(reloadBody.challenges.some((c) => c.startsWith("@bitsocial/mintpass-challenge@"))).toBe(true);
+        expect(reloadBody.challenges.some((c) => c.startsWith("@bitsocial/evm-contract-challenge@"))).toBe(true);
     });
 
     it("publish without wallet fails with wallet-not-defined error", { timeout: 120_000 }, async () => {
@@ -182,15 +182,20 @@ describe.skipIf(process.platform === "win32")("@bitsocial/mintpass-challenge int
             settings: {
                 challenges: [
                     {
-                        name: "@bitsocial/mintpass-challenge",
-                        // pkc-js >= 0.0.85 validates settings.challenges against each challenge file's
-                        // optionInputs, and mintpass marks these three `required`. `default` there is a UI
-                        // hint that core never applies, so they have to be passed explicitly. The values
-                        // match the package's own runtime fallbacks, so challenge behaviour is unchanged.
+                        name: "@bitsocial/evm-contract-challenge",
+                        // The package marks these four `required`, and pkc-js never applies an option's `default`.
+                        // An author without a wallet is rejected before any contract call, so the contract is never read.
                         options: {
-                            chainTicker: "base",
-                            contractAddress: "0x13d41d6B8EA5C86096bb7a94C3557FCF184491b9",
-                            requiredTokenType: "0"
+                            chainTicker: "eth",
+                            address: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+                            abi: JSON.stringify({
+                                inputs: [{ internalType: "address", name: "account", type: "address" }],
+                                name: "balanceOf",
+                                outputs: [{ internalType: "uint256", name: "", type: "uint256" }],
+                                stateMutability: "view",
+                                type: "function"
+                            }),
+                            condition: ">0"
                         }
                     }
                 ]
@@ -208,7 +213,7 @@ describe.skipIf(process.platform === "win32")("@bitsocial/mintpass-challenge int
             expect(result.challengeSuccess).toBe(false);
             expect(result.challengeErrors).toBeDefined();
             const errorText = Object.values(result.challengeErrors!).filter(Boolean).join(" ");
-            expect(errorText).toContain("Author wallet address is not defined");
+            expect(errorText).toContain("The author wallet address is not defined");
         } finally {
             try {
                 await sub.stop();
