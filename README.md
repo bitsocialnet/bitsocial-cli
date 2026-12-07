@@ -276,6 +276,7 @@ It also keeps kubo's AutoTLS on, which gives the node a second WSS address under
 **Already serving WSS without `setup`?** If you run your own reverse proxy, or kubo has an AutoTLS address, you do not need `setup`. `status` and the daemon try a real libp2p handshake with each WSS address kubo announces and report the result, and they only say browsers cannot reach the node if every handshake definitely failed. The handshake runs from this machine, so a success does not prove other networks can connect, and behind a router a failure only gets a warning, as the router may not connect a machine to its own public address.
 
 - **Port 443 already in use:** pass `--domain`, and setup prints a snippet for nginx, Apache or Caddy that forwards the name to kubo. Then pass `--announce` with the address your server serves. It is announced only after a real libp2p handshake through it succeeds.
+- **Behind NAT with no port forwarding:** when the internet cannot reach the machine on TCP 443, `setup` prints the steps for [Tailscale Funnel](docs/tailscale-funnel.md). It gives the node a public `<machine>.<tailnet>.ts.net` WSS address through Tailscale's relays, with nothing opened on the router. You install Tailscale and sign in yourself, then pass the address with `--announce /dns4/<machine>.<tailnet>.ts.net/tcp/443/tls/ws`. A node that can have an address of its own should use that instead.
 - **Linux, not root:** Caddy and kubo both need to bind port 443. `sudo sysctl -w net.ipv4.ip_unprivileged_port_start=443` covers both; persist it in `/etc/sysctl.d/`. Setup offers to run `setcap` on Caddy instead, and prints what kubo needs if it could not bind UDP 443.
 - **Docker:** add `cap_add: [NET_BIND_SERVICE]` and publish `443:443/tcp`, `443:443/udp` and `80:80/tcp`.
 - **Windows:** setup prints the firewall rules to add.
@@ -1425,8 +1426,8 @@ USAGE
     [--autotls] [--staging] [--non-interactive]
 
 FLAGS
-  --announce=<value>             A multiaddr your own proxy serves, e.g. /dns4/node.example/tcp/443/tls/ws. Announced
-                                 only after a real libp2p dial succeeds
+  --announce=<value>             A multiaddr your own proxy or Tailscale Funnel serves, e.g.
+                                 /dns4/node.example/tcp/443/tls/ws. Announced only after a real libp2p dial succeeds
   --[no-]autotls                 Also keep kubo's AutoTLS WSS address under libp2p.direct, which needs no TCP 443. On
                                  unless turned off with --no-autotls, and remembered for later runs
   --domain=<value>               A domain pointing at this machine, to get a certificate for or to forward through your
