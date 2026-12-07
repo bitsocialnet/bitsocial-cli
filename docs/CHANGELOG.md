@@ -1,5 +1,16 @@
 # Changelog
 
+## <small>0.22.1 (2026-12-07)</small>
+
+* build(deps): upgrade @pkcprotocol/pkc-js to 0.0.173 ([097af34](https://github.com/bitsocialnet/bitsocial-cli/commit/097af34))
+  * pkc-js [0.0.173](https://github.com/pkcprotocol/pkc-js/releases/tag/v0.0.173) (2026-12-07)
+    * BREAKING CHANGE(comment-update): comment.pseudonymityAuthorTag and commentUpdate.pseudonymityAuthorTag are removed and communities stop publishing the tag. Clients that matched it to recognise an account's own posts on pseudonymous boards will find no matches from upgraded communities and should drop that check; account export and import carry own posts to a second device.
+    * feat(community): queue lifecycle operations, abort challenge exchanges on edit or stop ([#660](https://github.com/pkcprotocol/pkc-js/issues/660)) ([7c6d298](https://github.com/pkcprotocol/pkc-js/commit/7c6d298ab345fb1a9cbd50acc4519409e58f23ba)), closes [#654](https://github.com/pkcprotocol/pkc-js/issues/654) [#654](https://github.com/pkcprotocol/pkc-js/issues/654) [#656](https://github.com/pkcprotocol/pkc-js/issues/656) [#656](https://github.com/pkcprotocol/pkc-js/issues/656) [#656](https://github.com/pkcprotocol/pkc-js/issues/656) [#656](https://github.com/pkcprotocol/pkc-js/issues/656) [#654](https://github.com/pkcprotocol/pkc-js/issues/654) [#654](https://github.com/pkcprotocol/pkc-js/issues/654) [#656](https://github.com/pkcprotocol/pkc-js/issues/656) [#654](https://github.com/pkcprotocol/pkc-js/issues/654) [#654](https://github.com/pkcprotocol/pkc-js/issues/654) [#656](https://github.com/pkcprotocol/pkc-js/issues/656) [#656](https://github.com/pkcprotocol/pkc-js/issues/656)
+    * fix(comment-update): stop publishing pseudonymityAuthorTag and remove the field ([#662](https://github.com/pkcprotocol/pkc-js/issues/662)) ([d32e7b0](https://github.com/pkcprotocol/pkc-js/commit/d32e7b0338699121f80376f8b936ba7f7733752e)), closes [#661](https://github.com/pkcprotocol/pkc-js/issues/661)
+  * pkc-js [0.0.172](https://github.com/pkcprotocol/pkc-js/releases/tag/v0.0.172) (2026-12-04)
+    * fix(deps): compute CIDv0 with ipfs-unixfs-importer 17, dropping ipfs-only-hash and protobufjs 6 ([#659](https://github.com/pkcprotocol/pkc-js/issues/659)) ([429d1c3](https://github.com/pkcprotocol/pkc-js/commit/429d1c3e2889b70b0994ff9d0cce5be10bd4bfe9)), closes [#658](https://github.com/pkcprotocol/pkc-js/issues/658)
+* fix(docker): retry npm ci when a download stalls ([2c1925d](https://github.com/bitsocialnet/bitsocial-cli/commit/2c1925d))
+
 ## 0.22.0 (2026-12-03)
 
 * docs(challenges): name the errors of an edit refused by an unloadable challenge ([af1b4e4](https://github.com/bitsocialnet/bitsocial-cli/commit/af1b4e4))
