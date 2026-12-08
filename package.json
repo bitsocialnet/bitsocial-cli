@@ -124,7 +124,7 @@
         "@bitsocial/bso-resolver": "0.2.0",
         "@libp2p/identify": "4.1.18",
         "@libp2p/noise": "17.0.7",
-        "@libp2p/websockets": "10.1.25",
+        "@libp2p/websockets": "10.1.28",
         "@libp2p/yamux": "8.0.7",
         "@multiformats/multiaddr": "13.0.1",
         "@oclif/core": "4.8.0",
