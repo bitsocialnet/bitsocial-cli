@@ -58,14 +58,17 @@ function _isLoopbackHostHeader(host: string | undefined): boolean {
     return hostname === "localhost" || hostname.endsWith(".localhost") || hostname === "[::1]" || /^127(\.\d{1,3}){3}$/.test(hostname);
 }
 
-// The key is interpolated into Express route paths, which path-to-regexp compiles as patterns: `a:b`
-// would register `:b` as a parameter (a wildcard that matches without the key) and `foo(:x)` throws.
-// Only RFC 3986 unreserved characters are matched literally, so anything else is refused.
-const URL_SAFE_AUTH_KEY = /^[A-Za-z0-9._~-]+$/;
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
 
-function assertUrlSafeAuthKey(authKey: string, source: string) {
-    if (!URL_SAFE_AUTH_KEY.test(authKey))
-        throw new Error(`The RPC auth key from ${source} may only contain A-Z, a-z, 0-9, "-", "_", "." and "~"`);
+/**
+ * The route for `/<authKey><suffix>`, matching the key literally. As a string path Express would compile the
+ * key with path-to-regexp: `a:b` registered `:b` as a parameter (a wildcard matching without the key) and
+ * `foo(:x)` threw. Case-insensitive and with an optional trailing slash, like Express's string routes.
+ * With `prefix`, it also matches the route's subpaths (for `app.use`, which strips the matched part).
+ */
+export function authKeyRoute(authKey: string, suffix: string, { prefix = false }: { prefix?: boolean } = {}): RegExp {
+    const route = `^/${escapeRegExp(authKey)}${escapeRegExp(suffix)}`;
+    return new RegExp(prefix ? `${route}(?=/|$)` : `${route}/?$`, "i");
 }
 
 async function _generateRpcAuthKeyIfNotExisting(pkcDataPath: string) {
@@ -73,7 +76,6 @@ async function _generateRpcAuthKeyIfNotExisting(pkcDataPath: string) {
     const envAuthKey = process.env["PKC_RPC_AUTH_KEY"];
     let pkcRpcAuthKey: string;
     if (envAuthKey) {
-        assertUrlSafeAuthKey(envAuthKey, "PKC_RPC_AUTH_KEY");
         pkcRpcAuthKey = envAuthKey;
         await fs.writeFile(pkcRpcAuthKeyPath, pkcRpcAuthKey);
     } else {
@@ -83,7 +85,6 @@ async function _generateRpcAuthKeyIfNotExisting(pkcDataPath: string) {
             pkcRpcAuthKey = randomBytes(32).toString("base64").replace(/[/+=]/g, "").substring(0, 40);
             await fs.writeFile(pkcRpcAuthKeyPath, pkcRpcAuthKey, { flag: "wx" });
         }
-        assertUrlSafeAuthKey(pkcRpcAuthKey, pkcRpcAuthKeyPath);
     }
     return pkcRpcAuthKey;
 }
@@ -112,8 +113,6 @@ export async function startDaemonServer(
         if (!isExportDownload) return next();
         // intentionally neither responds nor calls next(): pkc-js's listener owns this request
     });
-    // Before binding, so a refused key leaves no port open.
-    const rpcAuthKey = await _generateRpcAuthKeyIfNotExisting(pkcOptions.dataPath!);
     // Wait for bind to actually complete before returning. Calling express.listen() without
     // awaiting 'listening' lets startup proceed before the port is accepting connections,
     // and without an 'error' handler a bind failure becomes an uncaughtException that kills
@@ -132,6 +131,7 @@ export async function startDaemonServer(
         server.once("error", onError);
     });
     log("HTTP server is running on", "0.0.0.0" + ":" + rpcUrl.port);
+    const rpcAuthKey = await _generateRpcAuthKeyIfNotExisting(pkcOptions.dataPath!);
     const PKCRpc = await import("@pkcprotocol/pkc-js/rpc");
 
     // Will add ability to edit later, but it's hard coded for now
@@ -197,8 +197,8 @@ export async function startDaemonServer(
         });
 
         const endpointRemote = `/${rpcAuthKey}/${webuiName}`;
-        webuiExpressApp.use(endpointRemote, express.static(webuiDirPath, { index: false }));
-        webuiExpressApp.get(endpointRemote, (req, res, next) => {
+        webuiExpressApp.use(authKeyRoute(rpcAuthKey, `/${webuiName}`, { prefix: true }), express.static(webuiDirPath, { index: false }));
+        webuiExpressApp.get(authKeyRoute(rpcAuthKey, `/${webuiName}`), (req, res, next) => {
             const isLocal = req.socket.localAddress && req.socket.localAddress === req.socket.remoteAddress;
             log(
                 "Received remote connection request for webui",
@@ -254,7 +254,7 @@ export async function startDaemonServer(
         });
 
         // Remote endpoint with auth key
-        webuiExpressApp.post(`/${rpcAuthKey}/api/${kind.subdir}/reload`, (req, res) => {
+        webuiExpressApp.post(authKeyRoute(rpcAuthKey, `/api/${kind.subdir}/reload`), (req, res) => {
             handleReload(req, res);
         });
     };
