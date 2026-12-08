@@ -124,7 +124,7 @@
         "@bitsocial/bso-resolver": "0.2.0",
         "@libp2p/identify": "4.1.18",
         "@libp2p/noise": "17.0.7",
-        "@libp2p/websockets": "10.1.25",
+        "@libp2p/websockets": "10.1.28",
         "@libp2p/yamux": "8.0.7",
         "@multiformats/multiaddr": "13.0.1",
         "@oclif/core": "4.8.0",
@@ -137,7 +137,7 @@
         "decompress": "4.2.1",
         "env-paths": "2.2.1",
         "exit-hook": "4.0.0",
-        "express": "4.19.2",
+        "express": "4.22.3",
         "kubo": "0.43.1",
         "libp2p": "3.5.1",
         "p-limit": "7.3.0",
@@ -147,7 +147,10 @@
         "typescript": "5.9.3",
         "undici": "8.12.3"
     },
-    "overrides": {},
+    "overrides": {
+        "ws@^8": "8.23.1",
+        "lodash": "4.18.1"
+    },
     "webuis": [
         {
             "url": "https://github.com/bitsocialnet/seedit/releases/tag/v0.7.0",

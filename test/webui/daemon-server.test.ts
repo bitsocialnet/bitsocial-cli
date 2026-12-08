@@ -4,7 +4,7 @@ import http from "http";
 import path from "path";
 import net from "net";
 import { directory as randomDirectory } from "tempy";
-import { startDaemonServer, _generateModifiedIndexHtmlWithRpcSettings, webuiLabel } from "../../dist/webui/daemon-server.js";
+import { startDaemonServer, _generateModifiedIndexHtmlWithRpcSettings, webuiLabel, authKeyRoute } from "../../dist/webui/daemon-server.js";
 import packageJson from "../../package.json" with { type: "json" };
 
 // Intercept the PKCWsServer constructor so the plumbing tests below can assert the exact
@@ -304,5 +304,83 @@ describe("web UI labels in the daemon's startup lines", () => {
 
     it("uses the bare name for a web UI without a description", () => {
         expect(webuiLabel("plebones")).toBe("plebones");
+    });
+});
+
+// The auth key becomes part of Express route paths (`/${key}/${webui}`, `/${key}/api/.../reload`). Passed as a
+// string, Express compiles it with path-to-regexp, so a hand-set PKC_RPC_AUTH_KEY with pattern characters
+// either crashed startup (`foo(:x)` under express 4.22, `a(b` before) or compiled into a wildcard: `a:b`
+// registered `:b` as a route parameter, so `/aANYTHING/<webui>` matched without the key. Keys must be
+// matched literally, and keys that worked before (e.g. base64 with `+`, `/` and `=`) must keep working.
+describe("auth key routes match the key literally", () => {
+    describe("authKeyRoute", () => {
+        it.each([
+            ["a:b", "/a:b/seedit", "/aXYZ/seedit"],
+            ["foo(:x)", "/foo(:x)/seedit", "/fooX/seedit"],
+            ["a*b", "/a*b/seedit", "/aXYZb/seedit"],
+            ["a?b", "/a?b/seedit", "/b/seedit"],
+            ["Ab+c/d==", "/Ab+c/d==/seedit", "/Abbbc/d==/seedit"]
+        ])("key %j matches %s and not %s", (authKey, keyPath, wildcardPath) => {
+            const exact = authKeyRoute(authKey, "/seedit");
+            expect(exact.test(keyPath)).toBe(true);
+            expect(exact.test(`${keyPath}/`)).toBe(true);
+            expect(exact.test(wildcardPath)).toBe(false);
+            expect(exact.test(`${keyPath}/index.html`)).toBe(false);
+        });
+
+        it("as a prefix it matches the key's subpaths but not a longer segment", () => {
+            const prefix = authKeyRoute("a:b", "/seedit", { prefix: true });
+            expect(prefix.exec("/a:b/seedit/assets/x.js")?.[0]).toBe("/a:b/seedit");
+            expect(prefix.test("/a:b/seedit")).toBe(true);
+            expect(prefix.test("/a:b/seedit2/x.js")).toBe(false);
+            expect(prefix.test("/aXYZ/seedit/x.js")).toBe(false);
+        });
+    });
+
+    describe("through the daemon's HTTP server", () => {
+        const originalAuthKey = process.env["PKC_RPC_AUTH_KEY"];
+        let boundPort: number;
+        let daemonServer: Awaited<ReturnType<typeof startDaemonServer>> | undefined;
+
+        beforeEach(() => {
+            pkcWsServerFake.mockReset();
+            pkcWsServerFake.mockImplementation(async (options: { server: import("http").Server }) => {
+                boundPort = (options.server.address() as import("net").AddressInfo).port;
+                return { pkc: { communities: [] }, destroy: vi.fn(async () => {}), notifySettingsChange: vi.fn(async () => {}) };
+            });
+        });
+        afterEach(async () => {
+            await daemonServer?.destroy();
+            daemonServer = undefined;
+            if (originalAuthKey === undefined) delete process.env["PKC_RPC_AUTH_KEY"];
+            else process.env["PKC_RPC_AUTH_KEY"] = originalAuthKey;
+        });
+
+        const startWithAuthKey = async (authKey: string) => {
+            process.env["PKC_RPC_AUTH_KEY"] = authKey;
+            daemonServer = await startDaemonServer(new URL("ws://127.0.0.1:0"), new URL("http://127.0.0.1:6754"), {
+                dataPath: randomDirectory()
+            });
+        };
+        // Raw request so the path is sent exactly as written
+        const request = (method: string, urlPath: string) =>
+            new Promise<number>((resolve, reject) => {
+                const req = http.request({ host: "127.0.0.1", port: boundPort, method, path: urlPath }, (res) => {
+                    res.resume();
+                    resolve(res.statusCode!);
+                });
+                req.on("error", reject);
+                req.end();
+            });
+
+        it.each(["a:b", "foo(:x)", "Ab+c/d=="])("serves the web UI and reload endpoint only at the literal key %j", async (authKey) => {
+            await startWithAuthKey(authKey);
+            // "/seedit/" because express.static first 301s "/seedit" to it. A local connection to the remote
+            // route is then redirected to the local route.
+            expect(await request("GET", `/${authKey}/seedit/`)).toBe(302);
+            expect(await request("GET", "/aXYZ/seedit/")).toBe(404);
+            expect(await request("GET", "/fooX/seedit/")).toBe(404);
+            expect(await request("POST", "/aXYZ/api/challenges/reload")).toBe(404);
+        });
     });
 });

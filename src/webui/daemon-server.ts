@@ -58,6 +58,19 @@ function _isLoopbackHostHeader(host: string | undefined): boolean {
     return hostname === "localhost" || hostname.endsWith(".localhost") || hostname === "[::1]" || /^127(\.\d{1,3}){3}$/.test(hostname);
 }
 
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+
+/**
+ * The route for `/<authKey><suffix>`, matching the key literally. As a string path Express would compile the
+ * key with path-to-regexp: `a:b` registered `:b` as a parameter (a wildcard matching without the key) and
+ * `foo(:x)` threw. Case-insensitive and with an optional trailing slash, like Express's string routes.
+ * With `prefix`, it also matches the route's subpaths (for `app.use`, which strips the matched part).
+ */
+export function authKeyRoute(authKey: string, suffix: string, { prefix = false }: { prefix?: boolean } = {}): RegExp {
+    const route = `^/${escapeRegExp(authKey)}${escapeRegExp(suffix)}`;
+    return new RegExp(prefix ? `${route}(?=/|$)` : `${route}/?$`, "i");
+}
+
 async function _generateRpcAuthKeyIfNotExisting(pkcDataPath: string) {
     const pkcRpcAuthKeyPath = path.join(pkcDataPath, "auth-key");
     const envAuthKey = process.env["PKC_RPC_AUTH_KEY"];
@@ -184,8 +197,8 @@ export async function startDaemonServer(
         });
 
         const endpointRemote = `/${rpcAuthKey}/${webuiName}`;
-        webuiExpressApp.use(endpointRemote, express.static(webuiDirPath, { index: false }));
-        webuiExpressApp.get(endpointRemote, (req, res, next) => {
+        webuiExpressApp.use(authKeyRoute(rpcAuthKey, `/${webuiName}`, { prefix: true }), express.static(webuiDirPath, { index: false }));
+        webuiExpressApp.get(authKeyRoute(rpcAuthKey, `/${webuiName}`), (req, res, next) => {
             const isLocal = req.socket.localAddress && req.socket.localAddress === req.socket.remoteAddress;
             log(
                 "Received remote connection request for webui",
@@ -241,7 +254,7 @@ export async function startDaemonServer(
         });
 
         // Remote endpoint with auth key
-        webuiExpressApp.post(`/${rpcAuthKey}/api/${kind.subdir}/reload`, (req, res) => {
+        webuiExpressApp.post(authKeyRoute(rpcAuthKey, `/api/${kind.subdir}/reload`), (req, res) => {
             handleReload(req, res);
         });
     };
