@@ -58,11 +58,22 @@ function _isLoopbackHostHeader(host: string | undefined): boolean {
     return hostname === "localhost" || hostname.endsWith(".localhost") || hostname === "[::1]" || /^127(\.\d{1,3}){3}$/.test(hostname);
 }
 
+// The key is interpolated into Express route paths, which path-to-regexp compiles as patterns: `a:b`
+// would register `:b` as a parameter (a wildcard that matches without the key) and `foo(:x)` throws.
+// Only RFC 3986 unreserved characters are matched literally, so anything else is refused.
+const URL_SAFE_AUTH_KEY = /^[A-Za-z0-9._~-]+$/;
+
+function assertUrlSafeAuthKey(authKey: string, source: string) {
+    if (!URL_SAFE_AUTH_KEY.test(authKey))
+        throw new Error(`The RPC auth key from ${source} may only contain A-Z, a-z, 0-9, "-", "_", "." and "~"`);
+}
+
 async function _generateRpcAuthKeyIfNotExisting(pkcDataPath: string) {
     const pkcRpcAuthKeyPath = path.join(pkcDataPath, "auth-key");
     const envAuthKey = process.env["PKC_RPC_AUTH_KEY"];
     let pkcRpcAuthKey: string;
     if (envAuthKey) {
+        assertUrlSafeAuthKey(envAuthKey, "PKC_RPC_AUTH_KEY");
         pkcRpcAuthKey = envAuthKey;
         await fs.writeFile(pkcRpcAuthKeyPath, pkcRpcAuthKey);
     } else {
@@ -72,6 +83,7 @@ async function _generateRpcAuthKeyIfNotExisting(pkcDataPath: string) {
             pkcRpcAuthKey = randomBytes(32).toString("base64").replace(/[/+=]/g, "").substring(0, 40);
             await fs.writeFile(pkcRpcAuthKeyPath, pkcRpcAuthKey, { flag: "wx" });
         }
+        assertUrlSafeAuthKey(pkcRpcAuthKey, pkcRpcAuthKeyPath);
     }
     return pkcRpcAuthKey;
 }
@@ -100,6 +112,8 @@ export async function startDaemonServer(
         if (!isExportDownload) return next();
         // intentionally neither responds nor calls next(): pkc-js's listener owns this request
     });
+    // Before binding, so a refused key leaves no port open.
+    const rpcAuthKey = await _generateRpcAuthKeyIfNotExisting(pkcOptions.dataPath!);
     // Wait for bind to actually complete before returning. Calling express.listen() without
     // awaiting 'listening' lets startup proceed before the port is accepting connections,
     // and without an 'error' handler a bind failure becomes an uncaughtException that kills
@@ -118,7 +132,6 @@ export async function startDaemonServer(
         server.once("error", onError);
     });
     log("HTTP server is running on", "0.0.0.0" + ":" + rpcUrl.port);
-    const rpcAuthKey = await _generateRpcAuthKeyIfNotExisting(pkcOptions.dataPath!);
     const PKCRpc = await import("@pkcprotocol/pkc-js/rpc");
 
     // Will add ability to edit later, but it's hard coded for now

@@ -306,3 +306,51 @@ describe("web UI labels in the daemon's startup lines", () => {
         expect(webuiLabel("plebones")).toBe("plebones");
     });
 });
+
+// The auth key becomes part of Express route paths (`/${key}/${webui}`, `/${key}/api/.../reload`), and
+// Express compiles those with path-to-regexp. A PKC_RPC_AUTH_KEY with pattern characters either crashed
+// startup with a regex error (`foo(:x)`, `a(b`) or, worse, compiled into a wildcard: `a:b` registers `:b`
+// as a route parameter, so `/aANYTHING/<webui>` matched without knowing the key. Keys are generated from
+// [A-Za-z0-9], so only a hand-set key can hit this; it must be refused with a clear error at startup.
+describe("startDaemonServer rejects an auth key that is not URL-safe", () => {
+    const originalAuthKey = process.env["PKC_RPC_AUTH_KEY"];
+    beforeEach(() => {
+        pkcWsServerFake.mockReset();
+        pkcWsServerFake.mockResolvedValue({ pkc: { communities: [] }, destroy: vi.fn(async () => {}) });
+    });
+    afterEach(() => {
+        if (originalAuthKey === undefined) delete process.env["PKC_RPC_AUTH_KEY"];
+        else process.env["PKC_RPC_AUTH_KEY"] = originalAuthKey;
+    });
+
+    const startWithAuthKey = (authKey: string) => {
+        process.env["PKC_RPC_AUTH_KEY"] = authKey;
+        return startDaemonServer(new URL("ws://127.0.0.1:0"), new URL("http://127.0.0.1:6754"), { dataPath: randomDirectory() });
+    };
+
+    for (const authKey of ["a:b", "foo(:x)", "a(b", "a*b", "a/b", "a b"]) {
+        it(`refuses PKC_RPC_AUTH_KEY=${JSON.stringify(authKey)}`, async () => {
+            await expect(startWithAuthKey(authKey)).rejects.toThrow(/PKC_RPC_AUTH_KEY.*A-Z, a-z, 0-9/s);
+            expect(pkcWsServerFake).not.toHaveBeenCalled();
+        });
+    }
+
+    it("refuses a non-URL-safe key already stored in <dataPath>/auth-key", async () => {
+        delete process.env["PKC_RPC_AUTH_KEY"];
+        const dataPath = randomDirectory();
+        await fs.mkdir(dataPath, { recursive: true });
+        await fs.writeFile(path.join(dataPath, "auth-key"), "a:b");
+        await expect(
+            startDaemonServer(new URL("ws://127.0.0.1:0"), new URL("http://127.0.0.1:6754"), { dataPath })
+        ).rejects.toThrow(/auth-key.*A-Z, a-z, 0-9/s);
+    });
+
+    it("accepts a key made of letters, digits and - _ . ~", async () => {
+        const daemonServer = await startWithAuthKey("Ab9-_.~key");
+        try {
+            expect(daemonServer.rpcAuthKey).toBe("Ab9-_.~key");
+        } finally {
+            await daemonServer.destroy();
+        }
+    });
+});
