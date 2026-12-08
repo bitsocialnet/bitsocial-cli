@@ -10,7 +10,7 @@ export default class Setup extends Command {
     static override flags = {
         "pkcOptions.dataPath": Flags.directory({ description: "Data path of the node", required: false }),
         domain: Flags.string({ description: "A domain pointing at this machine, to get a certificate for or to forward through your own proxy" }),
-        announce: Flags.string({ description: "A multiaddr your own proxy serves, e.g. /dns4/node.example/tcp/443/tls/ws. Announced only after a real libp2p dial succeeds" }),
+        announce: Flags.string({ description: "A multiaddr your own proxy or Tailscale Funnel serves, e.g. /dns4/node.example/tcp/443/tls/ws. Announced only after a real libp2p dial succeeds" }),
         force: Flags.boolean({ description: "Continue when the domain does not resolve to this machine, for proxies in front of it", default: false }),
         autotls: Flags.boolean({
             description:
