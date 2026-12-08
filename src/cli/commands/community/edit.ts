@@ -39,7 +39,7 @@ For modifying complex settings like challenges, consider using a web UI instead:
     static override examples = [
         {
             description: "Change the name of the community",
-            command: "bitsocial community edit 12D3KooWG3XbzoVyAE6Y9vHZKF64Yuuu4TjdgQKedk14iYmTEPWu --name newName.bso"
+            command: "bitsocial community edit 12D3KooWG3XbzoVyAE6Y9vHZKF64Yuuu4TjdgQKedk14iYmTEPWu --name newname.bso"
         },
         {
             description: "Add the author address 'esteban.bso' as an admin on the community",

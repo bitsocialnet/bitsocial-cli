@@ -755,7 +755,7 @@ DESCRIPTION
 EXAMPLES
   Change the name of the community
 
-    $ bitsocial community edit 12D3KooWG3XbzoVyAE6Y9vHZKF64Yuuu4TjdgQKedk14iYmTEPWu --name newName.bso
+    $ bitsocial community edit 12D3KooWG3XbzoVyAE6Y9vHZKF64Yuuu4TjdgQKedk14iYmTEPWu --name newname.bso
 
   Add the author address 'esteban.bso' as an admin on the community
 
