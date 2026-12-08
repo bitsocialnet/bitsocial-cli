@@ -1,5 +1,12 @@
 # Changelog
 
+## <small>0.22.3 (2026-12-08)</small>
+
+* fix(deps): bump @libp2p/websockets to 10.1.28 ([38ea76f](https://github.com/bitsocialnet/bitsocial-cli/commit/38ea76f))
+* fix(deps): bump express to 4.22.3, refresh vulnerable transitive deps, group Dependabot PRs ([c9dcc5d](https://github.com/bitsocialnet/bitsocial-cli/commit/c9dcc5d))
+* fix(webui): match the RPC auth key in routes literally instead of refusing keys ([f88216b](https://github.com/bitsocialnet/bitsocial-cli/commit/f88216b))
+* fix(webui): refuse an RPC auth key that is not URL-safe ([84bf06e](https://github.com/bitsocialnet/bitsocial-cli/commit/84bf06e))
+
 ## <small>0.22.2 (2026-12-08)</small>
 
 * docs(reachability): point the README and --announce help at Tailscale Funnel ([909f4ca](https://github.com/bitsocialnet/bitsocial-cli/commit/909f4ca))
