@@ -1,5 +1,9 @@
 # Changelog
 
+## <small>0.22.2 (2026-12-08)</small>
+
+* docs(reachability): point the README and --announce help at Tailscale Funnel ([909f4ca](https://github.com/bitsocialnet/bitsocial-cli/commit/909f4ca))
+
 ## <small>0.22.1 (2026-12-07)</small>
 
 * build(deps): upgrade @pkcprotocol/pkc-js to 0.0.173 ([097af34](https://github.com/bitsocialnet/bitsocial-cli/commit/097af34))
