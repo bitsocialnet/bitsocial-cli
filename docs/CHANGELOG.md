@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.23.0 (2026-12-08)
+
+* build(deps)!: upgrade @pkcprotocol/pkc-js to 0.0.176 and @bitsocial/bso-resolver to 0.3.2 ([13be43a](https://github.com/bitsocialnet/bitsocial-cli/commit/13be43a))
+  * pkc-js [0.0.176](https://github.com/pkcprotocol/pkc-js/releases/tag/v0.0.176) (2026-12-08)
+    * fix(deps): bump ws to 8.23.1 and node-forge to 1.4.4, group Dependabot security PRs ([#682](https://github.com/pkcprotocol/pkc-js/issues/682)) ([9627aeb](https://github.com/pkcprotocol/pkc-js/commit/9627aeb1a2d719c6e16c8ec507e4384af61aa3cd))
+  * pkc-js [0.0.175](https://github.com/pkcprotocol/pkc-js/releases/tag/v0.0.175) (2026-12-08)
+    * BREAKING CHANGE(names): every entry of the nameResolvers option needs a synchronous normalize({ name }) method, or PKC() rejects the options; with @bitsocial/bso-resolver that means 0.3.0 or later, in the same upgrade. ERR_COMMUNITY_NAME_HAS_CAPITAL_LETTER, ERR_AUTHOR_NAME_HAS_CAPITAL_LETTER, ERR_ROLE_ADDRESS_NAME_HAS_CAPITAL_LETTER, ERR_CHALLENGE_EXCLUDE_NAME_HAS_CAPITAL_LETTER and ERR_CHALLENGE_ADDRESS_LIST_NAME_HAS_CAPITAL_LETTER are renamed to end in _NOT_NORMALIZED and carry the spelling to use in details.normalizedName. A name that is not normalized is no longer refused when no configured resolver can resolve it, which is always the case on an RPC client: its server refuses it at publish(). A local community already stored under a name that is not in normalized form can no longer be loaded, by name or by key: rename it before upgrading.
+    * fix(names): a name is valid only in the normalized form its resolver defines ([#678](https://github.com/pkcprotocol/pkc-js/issues/678)) ([4b4ab84](https://github.com/pkcprotocol/pkc-js/commit/4b4ab84fa093e22cbb16befee79483306050d430)), closes [#673](https://github.com/pkcprotocol/pkc-js/issues/673)
+  * pkc-js [0.0.174](https://github.com/pkcprotocol/pkc-js/releases/tag/v0.0.174) (2026-12-07)
+
+
+### BREAKING CHANGE
+
+* a local community whose name is not in normalized form,
+for example MyCommunity.bso, can no longer be loaded, by name or by
+public key. Before upgrading, rename it to its lowercase form, passing
+its current name as listed by bitsocial community list:
+bitsocial community edit MyCommunity.bso --name mycommunity.bso
+Names with capital letters are refused in community edit, roles and
+challenge settings, and the RPC error codes ending in
+_HAS_CAPITAL_LETTER now end in _NOT_NORMALIZED, with the spelling to use
+in details.normalizedName.
+
 ## <small>0.22.3 (2026-12-08)</small>
 
 * fix(deps): bump @libp2p/websockets to 10.1.28 ([38ea76f](https://github.com/bitsocialnet/bitsocial-cli/commit/38ea76f))
