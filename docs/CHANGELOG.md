@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.24.0 (2026-12-09)
+
+* build(deps)!: upgrade @pkcprotocol/pkc-js to 0.0.180 ([52cec02](https://github.com/bitsocialnet/bitsocial-cli/commit/52cec02))
+  * pkc-js [0.0.180](https://github.com/pkcprotocol/pkc-js/releases/tag/v0.0.180) (2026-12-09)
+    * feat(community): keep comments updating through a Kubo RPC blip, add a waiting-retry state ([#696](https://github.com/pkcprotocol/pkc-js/issues/696)) ([787887e](https://github.com/pkcprotocol/pkc-js/commit/787887e64de09d5b928e5c9c6a35503d50359dfc)), closes [#584](https://github.com/pkcprotocol/pkc-js/issues/584) [#584](https://github.com/pkcprotocol/pkc-js/issues/584)
+    * fix(community): keep unreferenced pins in a table so no cycle, restart or migration leaks them ([#676](https://github.com/pkcprotocol/pkc-js/issues/676)) ([b4b43ca](https://github.com/pkcprotocol/pkc-js/commit/b4b43ca298562ab3c52eec8a271724c710de72d4)), closes [#671](https://github.com/pkcprotocol/pkc-js/issues/671) [#671](https://github.com/pkcprotocol/pkc-js/issues/671) [#671](https://github.com/pkcprotocol/pkc-js/issues/671) [#671](https://github.com/pkcprotocol/pkc-js/issues/671) [#671](https://github.com/pkcprotocol/pkc-js/issues/671) [#671](https://github.com/pkcprotocol/pkc-js/issues/671) [#671](https://github.com/pkcprotocol/pkc-js/issues/671) [#671](https://github.com/pkcprotocol/pkc-js/issues/671) [#671](https://github.com/pkcprotocol/pkc-js/issues/671) [#671](https://github.com/pkcprotocol/pkc-js/issues/671) [#671](https://github.com/pkcprotocol/pkc-js/issues/671) [#671](https://github.com/pkcprotocol/pkc-js/issues/671)
+  * pkc-js [0.0.179](https://github.com/pkcprotocol/pkc-js/releases/tag/v0.0.179) (2026-12-09)
+    * fix(signatures): reject a comment update whose edit lacks communityPublicKey ([#690](https://github.com/pkcprotocol/pkc-js/issues/690)) ([247db1a](https://github.com/pkcprotocol/pkc-js/commit/247db1afdcd2c2f9727f412f9b964f9647975413)), closes [bitsocialnet/BSIPs#87](https://github.com/bitsocialnet/BSIPs/issues/87) [#689](https://github.com/pkcprotocol/pkc-js/issues/689) [#689](https://github.com/pkcprotocol/pkc-js/issues/689) [#689](https://github.com/pkcprotocol/pkc-js/issues/689) [#689](https://github.com/pkcprotocol/pkc-js/issues/689)
+  * pkc-js [0.0.178](https://github.com/pkcprotocol/pkc-js/releases/tag/v0.0.178) (2026-12-08)
+    * fix(names): test the spelling with every resolver for the name before any lookup ([#688](https://github.com/pkcprotocol/pkc-js/issues/688)) ([ff9cb4c](https://github.com/pkcprotocol/pkc-js/commit/ff9cb4c340cfc125352cd11f23bc79f2b2beddbc)), closes [bitsocialnet/BSIPs#86](https://github.com/bitsocialnet/BSIPs/issues/86)
+  * pkc-js [0.0.177](https://github.com/pkcprotocol/pkc-js/releases/tag/v0.0.177) (2026-12-08)
+    * BREAKING CHANGE(community): the upgrade to DB version 52 permanently deletes every comment, comment edit and comment moderation in the format from before the community rename (signed subplebbitAddress or author.address), with every reply under such a comment, and every comment moderation whose comment is no longer stored except author bans and author flairs. The pre-migration backup is removed after a successful upgrade, so back up the community data directory before upgrading if you want to keep these records. A database below version 37 is refused: open it once with 0.0.171 first. subplebbitAddress in any create* options and raw.subplebbitIpfs in createCommunity options now throw an error naming the field to use, and records carrying subplebbitAddress, author.address or a community address field are invalid.
+    * feat(community): purge pre-rename records and stop reading them ([#677](https://github.com/pkcprotocol/pkc-js/issues/677)) ([b29ade0](https://github.com/pkcprotocol/pkc-js/commit/b29ade0e3d20c2595862e8b66447b7e0e1883eaf)), closes [#669](https://github.com/pkcprotocol/pkc-js/issues/669)
+* chore(deps-dev): bump handlebars from 4.7.9 to 4.7.10 ([867fe7c](https://github.com/bitsocialnet/bitsocial-cli/commit/867fe7c))
+
+
+### BREAKING CHANGE
+
+* back up the communities directory before upgrading. On
+first start, community databases are migrated to v53 and records in the
+pre-rename format are deleted, and an older release cannot open the
+migrated databases. To back up, stop the daemon, then copy
+<dataPath>/communities somewhere safe (default dataPath:
+~/.local/share/bitsocial on Linux, ~/Library/Application Support/bitsocial
+on macOS, %LOCALAPPDATA%\bitsocial\Data on Windows, /data/bitsocial in
+Docker). A database below v37 has to be opened once with a release that
+bundles pkc-js 0.0.171 to 0.0.176 (bitsocial-cli 0.21.x to 0.23.0) first.
+
 ## 0.23.0 (2026-12-08)
 
 * build(deps)!: upgrade @pkcprotocol/pkc-js to 0.0.176 and @bitsocial/bso-resolver to 0.3.2 ([13be43a](https://github.com/bitsocialnet/bitsocial-cli/commit/13be43a))
