@@ -54,6 +54,12 @@ describe("unsupportedNodeMessage", () => {
         expect(unsupportedNodeMessage("not-a-version", ">=22.19.0")).toBeUndefined();
     });
 
+    it("refuses Node 22.23.4, below the 22.23.5 that pkc-js 0.0.183 and later require", async () => {
+        const { unsupportedNodeMessage } = await loadGuard();
+        expect(unsupportedNodeMessage("22.23.4", packageJson.engines.node)).toContain("22.23.5 or later");
+        expect(unsupportedNodeMessage("22.23.5", packageJson.engines.node)).toBeUndefined();
+    });
+
     it("understands the requirement package.json really declares", async () => {
         const { unsupportedNodeMessage } = await loadGuard();
         // If engines.node becomes a range the guard cannot read, the guard goes quiet. This fails first.
