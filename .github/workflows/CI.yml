@@ -65,7 +65,7 @@ jobs:
         shell: bash
         run: |
           echo "NPM_KUBO_CACHE=${{ runner.temp }}/npm-kubo" >> "$GITHUB_ENV"
-          echo "version=$(node -p "require('./package-lock.json').packages['node_modules/kubo'].version")" >> "$GITHUB_OUTPUT"
+          echo "version=$(node -p "require('./package-lock.json').packages['node_modules/@pkcprotocol/kubo'].version")" >> "$GITHUB_OUTPUT"
       - name: Restore the kubo download cache
         id: kubo-cache
         uses: actions/cache/restore@v6

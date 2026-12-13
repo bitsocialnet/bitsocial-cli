@@ -1,10 +1,11 @@
 import { describe, it, beforeAll, afterAll, expect } from "vitest";
 import { ChildProcessWithoutNullStreams, execFile } from "child_process";
+import http2 from "http2";
 import { once } from "events";
 import * as fs from "fs/promises";
 import net from "net";
 import path from "path";
-import { path as resolveKuboBinary } from "kubo";
+import { path as resolveKuboBinary } from "@pkcprotocol/kubo";
 import { directory as tempDirectory } from "tempy";
 import { setTimeout as delay } from "timers/promises";
 import { promisify } from "util";
@@ -248,5 +249,30 @@ describe("kubo RPC + gateway integration", { timeout: 120_000 }, () => {
         const gatewayResponse = await waitForOkResponse(() => fetch(new URL(`/ipfs/${cid}`, gatewayUrl)), 40, 500);
         const gatewayBody = await gatewayResponse.text();
         expect(gatewayBody).toBe(fileContents);
+    });
+
+    // pkc-js 0.0.184 and later run pubsub subscriptions over HTTP/2 when the RPC accepts cleartext HTTP/2 (h2c),
+    // so they share connections instead of holding one TCP connection each. Stock kubo only speaks HTTP/1.1 there;
+    // @pkcprotocol/kubo adds h2c. This fails if the dependency goes back to a kubo without it.
+    it("answers RPC calls over cleartext HTTP/2", { timeout: 30_000 }, async () => {
+        const session = http2.connect(apiUrl.origin);
+        try {
+            const { status, body } = await new Promise<{ status: number; body: string }>((resolve, reject) => {
+                session.once("error", reject);
+                const request = session.request({ ":method": "POST", ":path": "/api/v0/version" });
+                let status = 0;
+                let body = "";
+                request.setEncoding("utf8");
+                request.on("response", (headers) => (status = Number(headers[":status"])));
+                request.on("data", (chunk: string) => (body += chunk));
+                request.on("end", () => resolve({ status, body }));
+                request.on("error", reject);
+                request.end();
+            });
+            expect(status).toBe(200);
+            expect(JSON.parse(body).Version).toBeTruthy();
+        } finally {
+            session.close();
+        }
     });
 });

@@ -2,7 +2,7 @@ import * as fs from "fs/promises";
 import path from "path";
 import { execFile } from "child_process";
 import { promisify } from "util";
-import { path as resolveKuboBinary } from "kubo";
+import { path as resolveKuboBinary } from "@pkcprotocol/kubo";
 import { mergeCliDefaultsIntoIpfsConfig } from "../../src/ipfs/startIpfs.js";
 
 const execFileAsync = promisify(execFile);

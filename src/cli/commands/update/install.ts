@@ -2,7 +2,8 @@ import { Args, Flags, Command } from "@oclif/core";
 import { spawn } from "child_process";
 import { existsSync } from "fs";
 import tcpPortUsed from "tcp-port-used";
-import { fetchLatestVersion, installGlobal } from "../../../update/npm-registry.js";
+import { fetchLatestVersion, fetchNodeEngine, installGlobal } from "../../../update/npm-registry.js";
+import { unsupportedNodeMessage } from "../../../../bin/node-version-guard.js";
 import { fastInstallGlobal } from "../../../update/fast-update.js";
 import { compareVersions } from "../../../update/semver.js";
 import { systemctlRestart } from "../../../update/systemctl.js";
@@ -86,6 +87,24 @@ export default class Install extends Command {
         if (compareVersions(current, targetVersion) === 0 && !flags.force) {
             this.log(`Already on v${current}. Use --force to reinstall.`);
             return;
+        }
+
+        // A release that refuses the running Node would leave every daemon down and every command refused, so
+        // check its engines.node before stopping anything. If the registry cannot say, carry on: the install
+        // itself needs the registry and fails without it.
+        let targetNodeEngine: string | undefined;
+        try {
+            targetNodeEngine = await fetchNodeEngine(targetVersion);
+        } catch {
+            targetNodeEngine = undefined;
+        }
+        const unsupportedNode = unsupportedNodeMessage(process.versions.node, targetNodeEngine);
+        if (unsupportedNode) {
+            this.error(
+                `bitsocial-cli@${targetVersion} would not run on this Node.js, so nothing was installed and no daemon was stopped.\n` +
+                    unsupportedNode.replace(/^bitsocial requires/, `bitsocial-cli@${targetVersion} requires`),
+                { exit: 1 }
+            );
         }
 
         if (aliveDaemons.length > 0) {

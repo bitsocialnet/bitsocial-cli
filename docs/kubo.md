@@ -2,7 +2,7 @@
 
 The daemon runs its own [kubo](https://github.com/ipfs/kubo) (IPFS) node as a child process and restarts it when it dies. This doc covers where the repo lives, what the daemon writes to its config, how the endpoints are chosen and how garbage collection runs. For the changes `bitsocial reachability` makes, see [reachability.md](reachability.md#what-changes-in-the-kubo-config).
 
-The binary comes from the `kubo` npm dependency, at the version pinned in `package.json`. The daemon logs `Using Kubo version: <version>` at start.
+The binary comes from the `@pkcprotocol/kubo` npm dependency, at the version pinned in `package.json`. This is [pkcprotocol's build of Kubo](https://github.com/pkcprotocol/kubo): an upstream release plus a few patches, with versions named `<upstream>-pkc.<n>`. Its RPC API accepts cleartext HTTP/2 (h2c) next to HTTP/1.1. pkc-js 0.0.184 and later use HTTP/2 when the node offers it, so pubsub subscriptions share connections instead of holding one TCP connection each, which caps stock Kubo at about 28,000 started communities. `test/kubo/kuboRpcGateway.integration.test.ts` fails if the bundled Kubo stops answering over h2c. The package installs the same way as upstream `kubo` and also reads `NPM_KUBO_CACHE`. The daemon logs `Using Kubo version: <version>` at start.
 
 ## Where the repo lives
 

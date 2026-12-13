@@ -9,7 +9,7 @@
 // The check is reached on Node 18.19 and later 18.x releases, and on 20.10 and later. Older versions cannot load an
 // extensionless file in a "type": "module" package and fail with ERR_UNKNOWN_FILE_EXTENSION before this file runs.
 import { readFileSync } from "fs";
-import { unsupportedNodeMessage } from "./node-version-guard.js";
+import { isUpdateCommand, unsupportedNodeMessage } from "./node-version-guard.js";
 
 var requiredNode;
 try {
@@ -19,10 +19,12 @@ try {
 }
 
 var unsupported = unsupportedNodeMessage(process.versions.node, requiredNode);
-if (unsupported) {
+if (unsupported && !isUpdateCommand(process.argv.slice(2))) {
     console.error(unsupported);
     process.exit(1);
 } else {
+    // `bitsocial update` still runs, so an install that was updated onto an unsupported Node can roll back.
+    if (unsupported) console.error(unsupported.split("\n")[0] + "\nRunning `bitsocial update` anyway, so you can install a release that supports this Node.js version.");
     import("./run-cli.js").catch(function (error) {
         console.error(error);
         process.exit(1);

@@ -1687,6 +1687,10 @@ describe("ReachabilityRuntime", () => {
                 await on.runtime.start();
                 await vi.advanceTimersByTimeAsync(1_000);
                 await vi.waitFor(() => expect(on.dialed).toHaveLength(1));
+                // The check goes on with real file I/O after the dial, and is single-flight: a tick that comes while
+                // it runs joins it instead of dialing again. Wait for its result, as on a slow disk (Windows CI) the
+                // 60 s below would otherwise pass in an instant while the first check still runs.
+                await vi.waitFor(async () => expect(await on.stored()).toBeDefined());
                 await vi.advanceTimersByTimeAsync(60_000);
                 await vi.waitFor(() => expect(on.dialed).toHaveLength(2));
                 await on.runtime.stop();

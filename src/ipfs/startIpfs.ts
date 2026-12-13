@@ -5,7 +5,7 @@ import * as fsPromises from "fs/promises";
 import * as remeda from "remeda";
 import assert from "assert";
 import tcpPortUsed from "tcp-port-used";
-import { path as ipfsExePathFunc } from "kubo";
+import { path as ipfsExePathFunc } from "@pkcprotocol/kubo";
 import { PKCLogger, resolveKuboRepoPath, toConnectableHostname } from "../util.js";
 
 async function getKuboExePath(): Promise<string> {
@@ -13,7 +13,7 @@ async function getKuboExePath(): Promise<string> {
 }
 
 async function getKuboVersion(): Promise<string> {
-    const kuboPackageJson = await import("kubo/package.json", { with: { type: "json" } });
+    const kuboPackageJson = await import("@pkcprotocol/kubo/package.json", { with: { type: "json" } });
     return kuboPackageJson.default.version;
 }
 

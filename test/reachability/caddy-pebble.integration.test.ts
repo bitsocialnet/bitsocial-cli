@@ -7,7 +7,7 @@ import path from "path";
 import { promisify } from "util";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { directory as randomDirectory } from "tempy";
-import { path as resolveKuboBinary } from "kubo";
+import { path as resolveKuboBinary } from "@pkcprotocol/kubo";
 import { allocateFreePort, killChildProcess, waitForCondition } from "../helpers/daemon-helpers.js";
 import { preInitKuboWithEphemeralSwarm } from "../helpers/kubo-helpers.js";
 import { startPebble, type RunningPebble } from "../helpers/pebble.js";

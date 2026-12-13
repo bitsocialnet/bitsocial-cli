@@ -180,10 +180,10 @@ describe.skipIf(process.platform === "win32")("bitsocial update install — re-s
      * A registry on localhost that serves one fake @bitsocial/bitsocial-cli version (a bare package.json),
      * so `npm install -g` succeeds without the network and installs only into the harness's npm prefix.
      */
-    async function startFakeRegistry(version: string): Promise<string> {
+    async function startFakeRegistry(version: string, engines?: Record<string, string>): Promise<string> {
         const pkgRoot = randomDirectory();
         await fs.mkdir(path.join(pkgRoot, "package"));
-        await fs.writeFile(path.join(pkgRoot, "package", "package.json"), JSON.stringify({ name: PACKAGE_NAME, version }));
+        await fs.writeFile(path.join(pkgRoot, "package", "package.json"), JSON.stringify({ name: PACKAGE_NAME, version, ...(engines ? { engines } : {}) }));
         const tarballPath = path.join(pkgRoot, "package.tgz");
         const tar = spawnSync("tar", ["-czf", tarballPath, "-C", pkgRoot, "package"], {
             env: { ...process.env, COPYFILE_DISABLE: "1" },
@@ -212,6 +212,7 @@ describe.skipIf(process.platform === "win32")("bitsocial update install — re-s
                 [version]: {
                     name: PACKAGE_NAME,
                     version,
+                    ...(engines ? { engines } : {}),
                     dist: {
                         tarball: `${registry}package.tgz`,
                         integrity: `sha512-${createHash("sha512").update(tarball).digest("base64")}`,
@@ -263,6 +264,29 @@ describe.skipIf(process.platform === "win32")("bitsocial update install — re-s
         expect(result.exitCode, result.output).toBe(1);
         expect(result.output).toContain("Failed to fetch latest version");
         // Before the fix the daemon was SIGINT'd before the version lookup and never restarted.
+        expect(isPidAlive(pid), result.output).toBe(true);
+        expect(await readRespawns(h.respawnMarker)).toEqual([]);
+    });
+
+    // A release whose engines.node excludes the running Node used to be installed anyway (npm only warns for a
+    // global install). Its bin/run then refused every command, the restarted daemon included.
+    it("refuses a version that would not run on this Node, before stopping any daemon", { timeout: 60000 }, async () => {
+        const h = await setupHarness();
+        const pid = await startDummyDaemon(h);
+        const registry = await startFakeRegistry(FAKE_VERSION, { node: ">=999.0.0" });
+
+        const result = await runUpdateInstall([FAKE_VERSION], {
+            ...h.env,
+            npm_config_offline: "false",
+            npm_config_registry: registry,
+            npm_config_audit: "false",
+            npm_config_fund: "false"
+        });
+
+        expect(result.exitCode, result.output).toBe(1);
+        expect(result.output).toContain(`bitsocial-cli@${FAKE_VERSION} would not run on this Node.js`);
+        expect(result.output).toContain("requires Node.js 999.0.0 or later");
+        expect(result.output).not.toContain("Installing");
         expect(isPidAlive(pid), result.output).toBe(true);
         expect(await readRespawns(h.respawnMarker)).toEqual([]);
     });

@@ -32,7 +32,7 @@ Bitsocial is p2p and decentralized social media protocol built completely with I
 
 ## Install
 
-Requires Node.js 22.19 or later. We recommend using [nvm](https://github.com/nvm-sh/nvm) to install and manage Node.js versions. On an older Node.js that can still load the CLI, every `bitsocial` command prints the required and the running version and exits with code 1, instead of failing later with an unrelated error.
+Requires Node.js 22.23.5 or a later 22.x, 24.22.3 or a later 24.x, or 26.13.1 or later. We recommend using [nvm](https://github.com/nvm-sh/nvm) to install and manage Node.js versions. On any other Node.js that can still load the CLI, every `bitsocial` command prints the required and the running version and exits with code 1, instead of failing later with an unrelated error. `bitsocial update` is the exception: it prints the warning and runs, so an install updated onto the wrong Node.js can go back with `bitsocial update install <version>`.
 
 ```sh-session
 npm install -g @bitsocial/bitsocial-cli

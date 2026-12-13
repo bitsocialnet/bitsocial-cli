@@ -22,11 +22,14 @@ All of it needs `npm`. The CLI uses the npm that ships with the Node running it,
 1. Find the running daemons from their state files ([daemon.md](daemon.md#state-file)).
 2. With `--no-restart-daemons`, refuse if any daemon is running: `<n> daemon(s) running. Stop them first, then retry.`
 3. Resolve the target version. If the registry cannot be reached, or the CLI is already on that version and `--force` is not set, stop here with every daemon still running.
-4. Stop the daemons that no supervisor manages ([below](#how-daemons-are-restarted)).
-5. Install: try the fast update, then fall back to `npm install -g @bitsocial/bitsocial-cli@<version>`.
-6. Start the stopped daemons again and restart the supervised ones.
+4. Read the target version's `engines.node` from the registry. If the running Node is outside it, exit 1 with `bitsocial-cli@<version> would not run on this Node.js, so nothing was installed and no daemon was stopped.` and the required versions. npm only warns about engines for a global install, and the new `bin/run` would refuse every command, the restarted daemon included. If the registry does not answer this lookup, the update goes on.
+5. Stop the daemons that no supervisor manages ([below](#how-daemons-are-restarted)).
+6. Install: try the fast update, then fall back to `npm install -g @bitsocial/bitsocial-cli@<version>`.
+7. Start the stopped daemons again and restart the supervised ones.
 
-If the install fails, the daemons stopped in step 4 are started again on the version that is still installed, and the command exits 1.
+On a Node outside the installed version's `engines.node`, every other command exits 1, but `bitsocial update` warns and runs, so `bitsocial update install <older version>` can roll back. Releases before the check in step 4 do not have it: updating from one of them onto a release that needs a newer Node installs it anyway.
+
+If the install fails, the daemons stopped in step 5 are started again on the version that is still installed, and the command exits 1.
 
 ## Fast update
 

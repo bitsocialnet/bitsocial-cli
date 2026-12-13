@@ -12,7 +12,7 @@ import dns from "node:dns";
 import path from "path";
 import { afterEach, describe, expect, it } from "vitest";
 import { directory as randomDirectory } from "tempy";
-import { path as resolveKuboBinary } from "kubo";
+import { path as resolveKuboBinary } from "@pkcprotocol/kubo";
 import defaults from "../../src/common-utils/defaults.js";
 import { ensureIpnsPubsubEnabled, ensureKuboRoutingConfigMatchesHttpRouters } from "../../src/ipfs/startIpfs.js";
 import {
