@@ -4,7 +4,7 @@ import net from "net";
 import { describe, it, beforeAll, beforeEach, afterAll, afterEach, expect } from "vitest";
 import { directory as randomDirectory } from "tempy";
 import WebSocket from "ws";
-import { path as kuboExePathFunc } from "kubo";
+import { path as kuboExePathFunc } from "@pkcprotocol/kubo";
 import fsPromise from "fs/promises";
 import path from "path";
 import dns from "node:dns";
