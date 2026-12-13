@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.25.0 (2026-12-13)
+
+* fix: declare pkc-js's Node range and keep `bitsocial update` usable outside it ([7b2655a](https://github.com/bitsocialnet/bitsocial-cli/commit/7b2655a))
+* fix(update): read npm 12's array output of npm view ([19c6afa](https://github.com/bitsocialnet/bitsocial-cli/commit/19c6afa))
+* test(reachability): wait for the first WSS check to finish before the next tick ([78ffa64](https://github.com/bitsocialnet/bitsocial-cli/commit/78ffa64))
+* build(deps): bundle @pkcprotocol/kubo 0.43.2-pkc.2 instead of kubo 0.43.1 ([47c0c44](https://github.com/bitsocialnet/bitsocial-cli/commit/47c0c44))
+* build(deps): upgrade @pkcprotocol/pkc-js to 0.0.185 ([9b66125](https://github.com/bitsocialnet/bitsocial-cli/commit/9b66125)), closes [pkcprotocol/pkc-js#714](https://github.com/pkcprotocol/pkc-js/issues/714)
+  * pkc-js [0.0.185](https://github.com/pkcprotocol/pkc-js/releases/tag/v0.0.185) (2026-12-13)
+    * fix(pubsub): say a subscribe failed because no local TCP port was free ([#714](https://github.com/pkcprotocol/pkc-js/issues/714)) ([8a69bed](https://github.com/pkcprotocol/pkc-js/commit/8a69bed57976a6aaf5610c76f14a9627fe70e6c1))
+  * pkc-js [0.0.184](https://github.com/pkcprotocol/pkc-js/releases/tag/v0.0.184) (2026-12-11)
+    * feat(kubo): switch to @pkcprotocol/kubo-rpc-client and drop the global HTTP dispatcher ([#701](https://github.com/pkcprotocol/pkc-js/issues/701)) ([0324480](https://github.com/pkcprotocol/pkc-js/commit/0324480d8db692bae5ca3f618b4da29818617c60)), closes [#700](https://github.com/pkcprotocol/pkc-js/issues/700) [#679](https://github.com/pkcprotocol/pkc-js/issues/679), references [#670](https://github.com/pkcprotocol/pkc-js/issues/670) [#607](https://github.com/pkcprotocol/pkc-js/issues/607) [#584](https://github.com/pkcprotocol/pkc-js/issues/584) [#679](https://github.com/pkcprotocol/pkc-js/issues/679)
+  * pkc-js [0.0.183](https://github.com/pkcprotocol/pkc-js/releases/tag/v0.0.183) (2026-12-11)
+    * BREAKING CHANGE(deps): pkc-js now requires Node ^22.23.5, ^24.22.3 or >=26.13.1 (engines.node, up
+    * build(deps): require Node 22.23.5 and update the release and commit tooling ([#705](https://github.com/pkcprotocol/pkc-js/issues/705)) ([fe2b0a0](https://github.com/pkcprotocol/pkc-js/commit/fe2b0a0d17c1917177f5073592c8b1766be89591)), closes [#704](https://github.com/pkcprotocol/pkc-js/issues/704)
+  * pkc-js [0.0.182](https://github.com/pkcprotocol/pkc-js/releases/tag/v0.0.182) (2026-12-10)
+    * fix(deps): patch security advisories in the test and release tooling ([#686](https://github.com/pkcprotocol/pkc-js/issues/686)) ([63cd52a](https://github.com/pkcprotocol/pkc-js/commit/63cd52a15b7b3fd93c04e7550cc13f83d47b8252))
+  * pkc-js [0.0.181](https://github.com/pkcprotocol/pkc-js/releases/tag/v0.0.181) (2026-12-10)
+    * fix(comment): stop() and pkc.destroy() no longer throw when two stops overlap on one comment ([#698](https://github.com/pkcprotocol/pkc-js/issues/698)) ([cd7ce56](https://github.com/pkcprotocol/pkc-js/commit/cd7ce56c56e7fe029fe939a06bade8c647c5bdbd)), closes [#695](https://github.com/pkcprotocol/pkc-js/issues/695) [#695](https://github.com/pkcprotocol/pkc-js/issues/695) [#695](https://github.com/pkcprotocol/pkc-js/issues/695) [#695](https://github.com/pkcprotocol/pkc-js/issues/695) [#695](https://github.com/pkcprotocol/pkc-js/issues/695) [#695](https://github.com/pkcprotocol/pkc-js/issues/695) [#695](https://github.com/pkcprotocol/pkc-js/issues/695) [#695](https://github.com/pkcprotocol/pkc-js/issues/695)
+* build(deps)!: upgrade @pkcprotocol/pkc-js to 0.0.184 ([a91757c](https://github.com/bitsocialnet/bitsocial-cli/commit/a91757c))
+
+
+### BREAKING CHANGE
+
+* Node.js 22.23.5 or later is required. On an older Node
+every bitsocial command prints the required version and exits with code
+1, so upgrade Node before updating bitsocial-cli. Docker images already
+ship a newer Node 22.
+
 ## 0.24.0 (2026-12-09)
 
 * build(deps)!: upgrade @pkcprotocol/pkc-js to 0.0.180 ([52cec02](https://github.com/bitsocialnet/bitsocial-cli/commit/52cec02))
