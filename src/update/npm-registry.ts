@@ -3,10 +3,10 @@ import { getNpmCliPath, getNpmEnv, ensureNpmAvailable } from "../common-utils/np
 
 export const PACKAGE_NAME = "@bitsocial/bitsocial-cli";
 
-function runNpmView(args: string[]): Promise<string> {
+function runNpmView(args: string[], packageSpec: string = PACKAGE_NAME): Promise<string> {
     return new Promise<string>(async (resolve, reject) => {
         const npmCliPath = await getNpmCliPath();
-        const proc = spawn(process.execPath, [npmCliPath, "view", PACKAGE_NAME, ...args, "--json"], {
+        const proc = spawn(process.execPath, [npmCliPath, "view", packageSpec, ...args, "--json"], {
             stdio: ["ignore", "pipe", "pipe"],
             env: getNpmEnv()
         });
@@ -37,6 +37,16 @@ export async function fetchLatestVersion(): Promise<string> {
     const raw = await runNpmView(["version"]);
     // npm view <pkg> version --json returns a quoted string like "0.19.40"
     return JSON.parse(raw) as string;
+}
+
+/** Query npm registry for a version's engines.node, or undefined when it declares none. */
+export async function fetchNodeEngine(version: string): Promise<string | undefined> {
+    await ensureNpmAvailable();
+    const raw = await runNpmView(["engines"], `${PACKAGE_NAME}@${version}`);
+    // An empty answer means the version has no engines field.
+    if (!raw) return undefined;
+    const engines = JSON.parse(raw) as { node?: unknown } | null;
+    return typeof engines?.node === "string" ? engines.node : undefined;
 }
 
 /** Query npm registry for all published versions (oldest-first). */
