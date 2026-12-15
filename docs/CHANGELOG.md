@@ -1,5 +1,15 @@
 # Changelog
 
+## <small>0.25.1 (2026-12-15)</small>
+
+* build(deps): upgrade pkc-js to 0.0.188 and @pkcprotocol/kubo to 0.43.2-pkc.11 ([98bb15f](https://github.com/bitsocialnet/bitsocial-cli/commit/98bb15f))
+  * pkc-js [0.0.188](https://github.com/pkcprotocol/pkc-js/releases/tag/v0.0.188) (2026-12-15)
+    * perf(community): run a publish cycle only when one is due ([#664](https://github.com/pkcprotocol/pkc-js/issues/664)) ([4ff04b4](https://github.com/pkcprotocol/pkc-js/commit/4ff04b4dd78d3b7adde0b0635663911c8557bfd8)), references [#643](https://github.com/pkcprotocol/pkc-js/issues/643) [#643](https://github.com/pkcprotocol/pkc-js/issues/643) [#643](https://github.com/pkcprotocol/pkc-js/issues/643) [#643](https://github.com/pkcprotocol/pkc-js/issues/643) [#643](https://github.com/pkcprotocol/pkc-js/issues/643)
+  * pkc-js [0.0.187](https://github.com/pkcprotocol/pkc-js/releases/tag/v0.0.187) (2026-12-15)
+    * fix(community): stop() waits for an accepted publication to be stored before closing the DB ([#724](https://github.com/pkcprotocol/pkc-js/issues/724)) ([414051b](https://github.com/pkcprotocol/pkc-js/commit/414051b5880f6308ae6fa01982a327c89801f3b4)), closes [#721](https://github.com/pkcprotocol/pkc-js/issues/721)
+  * pkc-js [0.0.186](https://github.com/pkcprotocol/pkc-js/releases/tag/v0.0.186) (2026-12-14)
+    * perf(community): keep pubsub subscriptions through the kubo client, drop the pubsub.ls() poll ([#644](https://github.com/pkcprotocol/pkc-js/issues/644)) ([#727](https://github.com/pkcprotocol/pkc-js/issues/727)) ([cff3ea8](https://github.com/pkcprotocol/pkc-js/commit/cff3ea8bc5af9b3217cfd8b7c445e005e4c21613)), references [#701](https://github.com/pkcprotocol/pkc-js/issues/701) [pkcprotocol/kubo-rpc-client#9](https://github.com/pkcprotocol/kubo-rpc-client/issues/9)
+
 ## 0.25.0 (2026-12-13)
 
 * fix: declare pkc-js's Node range and keep `bitsocial update` usable outside it ([7b2655a](https://github.com/bitsocialnet/bitsocial-cli/commit/7b2655a))
