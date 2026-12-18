@@ -74,7 +74,7 @@ One HTTP server on the port of `--pkcRpcUrl` serves everything: the pkc-js WebSo
 - **`ws://<host>:9138`** (no key) works for local connections only.
 - **`ws://<host>:9138/<authKey>`** works from every machine that can connect. Pass it as `--pkcRpcUrl` to run CLI commands against a remote daemon.
 
-The auth key is stored in `<dataPath>/auth-key`. It is generated on the first start (40 characters) and reused after that. Set `PKC_RPC_AUTH_KEY` to choose it; the daemon writes that value to the file. To rotate a generated key, delete the file and restart the daemon. On every start the daemon makes the file readable by its owner only (`0600`), except on Windows.
+The auth key is stored in `<dataPath>/auth-key`. It is generated on the first start (40 characters) and reused after that. Set `PKC_RPC_AUTH_KEY` to choose it; the daemon writes that value to the file. To rotate a generated key, delete the file and restart the daemon. On every start the daemon makes the file readable by its owner only (`0600`), except on Windows. If it cannot, for example because another user owns the file, it prints an error and starts with the file as it is; fix the file's owner or mode then.
 
 Each web UI is served twice:
 
