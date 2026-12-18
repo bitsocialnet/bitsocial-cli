@@ -1,5 +1,15 @@
 # Changelog
 
+## <small>0.25.2 (2026-12-18)</small>
+
+* build(deps): upgrade pkc-js to 0.0.191 and @pkcprotocol/kubo to 0.43.2-pkc.12 ([5049142](https://github.com/bitsocialnet/bitsocial-cli/commit/5049142))
+  * pkc-js [0.0.191](https://github.com/pkcprotocol/pkc-js/releases/tag/v0.0.191) (2026-12-18)
+    * fix(kubo): release uploads on the node when they time out or are aborted ([#732](https://github.com/pkcprotocol/pkc-js/issues/732)) ([ea2c605](https://github.com/pkcprotocol/pkc-js/commit/ea2c60515c57c7e2ead9f73a1b055a7583bf7e08))
+  * pkc-js [0.0.190](https://github.com/pkcprotocol/pkc-js/releases/tag/v0.0.190) (2026-12-15)
+    * fix(community): announce a delegated community's anchor topic to the HTTP routers ([#697](https://github.com/pkcprotocol/pkc-js/issues/697)) ([0d9621a](https://github.com/pkcprotocol/pkc-js/commit/0d9621ac43153ed962967c02332f0317b043d0f1)), references [bitsocialnet/BSIPs#20](https://github.com/bitsocialnet/BSIPs/issues/20)
+  * pkc-js [0.0.189](https://github.com/pkcprotocol/pkc-js/releases/tag/v0.0.189) (2026-12-15)
+    * feat(logger): tag lines with community name, author key, community and target cid ([#539](https://github.com/pkcprotocol/pkc-js/issues/539)) ([#730](https://github.com/pkcprotocol/pkc-js/issues/730)) ([5fd7a16](https://github.com/pkcprotocol/pkc-js/commit/5fd7a1687b7e17e12140a36051653700cf98fccf))
+
 ## <small>0.25.1 (2026-12-15)</small>
 
 * build(deps): upgrade pkc-js to 0.0.188 and @pkcprotocol/kubo to 0.43.2-pkc.11 ([98bb15f](https://github.com/bitsocialnet/bitsocial-cli/commit/98bb15f))
