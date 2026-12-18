@@ -77,7 +77,7 @@ Things to know:
 - **Run CLI commands inside the container:** `docker exec bitsocial bitsocial community list`. Inside, the daemon is local and no auth key is needed.
 - **`docker logs` shows stdout only.** For debug output run `docker exec bitsocial bitsocial logs -f` ([logs.md](logs.md)).
 - **The two kubo env vars only shape a new volume.** They are written to the kubo config when the repo is first created. On an existing `/data` volume, changing them has no effect on kubo and the daemon warns about the mismatch; edit `/data/bitsocial/.bitsocial-cli.ipfs/config` instead ([kubo.md](kubo.md#which-endpoints-the-daemon-uses)).
-- **Publishing 50019 exposes the kubo RPC API**, which gives full control of the IPFS node and has no authentication. Publish it only where you need it, e.g. `127.0.0.1:50019:50019`.
+- **Publishing 50019 exposes the kubo RPC API**, which gives full control of the IPFS node and has no authentication. The example compose file publishes it as `127.0.0.1:50019:50019`, so only the host can reach it. A plain `50019:50019` opens it on every interface, and Docker's published ports usually bypass host firewalls such as ufw. An existing compose file copied from an older example needs this edit by hand.
 - **Publish 4001 TCP and UDP** so other nodes can reach kubo. Ports for browsers are covered in [reachability.md](reachability.md), and a node behind NAT in [tailscale-funnel.md](tailscale-funnel.md).
 - **Volumes must be writable by uid 1001.** Named volumes are; a bind-mounted host directory has to be owned by that uid.
 - **Update by pulling a newer image** and recreating the container. Do not use `bitsocial update install` inside a container: the change is lost when the container is recreated.

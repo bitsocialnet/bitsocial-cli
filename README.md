@@ -152,7 +152,7 @@ services:
     restart: unless-stopped
     ports:
       - "9138:9138"    # PKC RPC + Web UI
-      - "50019:50019"  # Kubo IPFS API
+      - "127.0.0.1:50019:50019"  # Kubo IPFS API: no authentication, so this machine only
       - "6473:6473"    # IPFS Gateway
     volumes:
       - bitsocial-data:/data
@@ -178,7 +178,7 @@ docker run -d \
   --name bitsocial \
   --restart unless-stopped \
   -p 9138:9138 \
-  -p 50019:50019 \
+  -p 127.0.0.1:50019:50019 \
   -p 6473:6473 \
   -v bitsocial-data:/data \
   -v bitsocial-logs:/logs \
@@ -192,7 +192,7 @@ docker run -d \
   --name bitsocial \
   --restart unless-stopped \
   -p 9138:9138 \
-  -p 50019:50019 \
+  -p 127.0.0.1:50019:50019 \
   -p 6473:6473 \
   -v bitsocial-data:/data \
   -v bitsocial-logs:/logs \
@@ -204,7 +204,7 @@ docker run -d \
 
 ```sh-session
 docker build -t bitsocial-cli .
-docker run -p 9138:9138 -p 50019:50019 -p 6473:6473 bitsocial-cli
+docker run -p 9138:9138 -p 127.0.0.1:50019:50019 -p 6473:6473 bitsocial-cli
 ```
 
 ## Usage
