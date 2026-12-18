@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.26.0 (2026-12-18)
+
+* docs(daemon): say when tightening auth-key fails and which address Docker users open ([f4b81ee](https://github.com/bitsocialnet/bitsocial-cli/commit/f4b81ee))
+* fix(daemon): print web UI URLs that work for 127.0.0.2 and similar ([5635654](https://github.com/bitsocialnet/bitsocial-cli/commit/5635654))
+* fix(logs): create daemon log files readable by their owner only ([8667f36](https://github.com/bitsocialnet/bitsocial-cli/commit/8667f36)), closes [#307](https://github.com/bitsocialnet/bitsocial-cli/issues/307)
+* feat(daemon)!: listen on the hostname in --pkcRpcUrl, loopback by default ([b18831e](https://github.com/bitsocialnet/bitsocial-cli/commit/b18831e)), closes [#307](https://github.com/bitsocialnet/bitsocial-cli/issues/307)
+
+
+### BREAKING CHANGE
+
+* the daemon only accepts connections from its own machine by
+default. To use the RPC or the web UIs from another machine, or from a container
+through host.docker.internal, start it with --pkcRpcUrl ws://0.0.0.0:9138. The
+Docker image does this itself, but a compose file or docker run that replaces
+the image's command has to add the flag.
+
 ## <small>0.25.2 (2026-12-18)</small>
 
 * build(deps): upgrade pkc-js to 0.0.191 and @pkcprotocol/kubo to 0.43.2-pkc.12 ([5049142](https://github.com/bitsocialnet/bitsocial-cli/commit/5049142))
