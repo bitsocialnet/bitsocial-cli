@@ -44,6 +44,22 @@ describe("daemon file logger", () => {
         expect(path.basename(logger.currentPath)).toBe("bitsocial_cli_daemon_2026-01-01T00-00-00.000Z.jsonl");
     });
 
+    // The log holds the RPC auth key, which the daemon prints at start. File modes do not restrict other users on Windows
+    it.skipIf(process.platform === "win32")("creates every file readable by its owner only", async () => {
+        const dir = randomDirectory();
+        const logger = await createDaemonFileLogger({
+            logDir: dir,
+            stem: "bitsocial_cli_daemon_2026-01-01T00-00-00.000Z",
+            maxFileBytes: 1_000,
+            maxTotalBytes: 100_000
+        });
+        for (let i = 0; i < 6; i++) logger.writeEntry(entry(i));
+        await logger.close();
+        const files = await listDaemonLogFiles(dir);
+        expect(files.length).toBeGreaterThan(1);
+        for (const file of files) expect((await fsPromise.stat(file.path)).mode & 0o777).toBe(0o600);
+    });
+
     // The text logger this replaces trimmed in place, and counted bytes from 0 again after each trim, so its file grew
     // to trimToBytes + maxBytes (about 35 MB with the 20 MB default) before the next trim
     it("never lets one file grow past maxFileBytes, nor all of them past maxTotalBytes plus one file", async () => {

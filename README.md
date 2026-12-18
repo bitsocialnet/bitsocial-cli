@@ -239,14 +239,15 @@ pkc rpc: listening on ws://localhost:9138/ (local connections only)
 pkc rpc: listening on ws://localhost:9138/MHA1tm2QWG19z0bnkRarDNWIajDobl7iN2eM2PmL (secret auth key for remote connections)
 Bitsocial data path: /root/.local/share/bitsocial
 Communities in data path:  [ 'anime-and-manga.bso' ]
+Only this machine can connect. To accept connections from other machines, restart with --pkcRpcUrl ws://0.0.0.0:9138
 WebUI (5chan - Imageboard-style UI): http://localhost:9138/MHA1tm2QWG19z0bnkRarDNWIajDobl7iN2eM2PmL/5chan
-WebUI (5chan - Imageboard-style UI): http://192.168.1.60:9138/MHA1tm2QWG19z0bnkRarDNWIajDobl7iN2eM2PmL/5chan
 WebUI (seedit - Similar to old reddit UI): http://localhost:9138/MHA1tm2QWG19z0bnkRarDNWIajDobl7iN2eM2PmL/seedit
-WebUI (seedit - Similar to old reddit UI): http://192.168.1.60:9138/MHA1tm2QWG19z0bnkRarDNWIajDobl7iN2eM2PmL/seedit
 
 ```
 
 Once `bitsocial daemon` is running, open one of the printed WebUI URLs in your normal browser to browse the network and to create and manage your communities, through either seedit or 5chan. Developers can open bitbones to see the protocol data behind every view. You don't need the separate 5chan or Seedit desktop apps: the daemon runs the full P2P node and serves the web UIs itself. All the interfaces are interoperable. If you're a power user and prefer CLI, then you can take a look at the commands below.
+
+The daemon only accepts connections from the machine it runs on. To open the web UIs or use the RPC from another machine, start it with `bitsocial daemon --pkcRpcUrl ws://0.0.0.0:9138` and use the printed URLs that contain the auth key. The Docker image already does this, but the address it prints is the container's own: from another machine, replace it with the Docker host's address and keep the port and auth key.
 
 If you need to view detailed protocol or IPFS logs for debugging, you can use `bitsocial logs`. For example, `bitsocial logs --tail 50` shows the last 50 entries, or `bitsocial logs --since 1h` shows logs from the past hour.
 

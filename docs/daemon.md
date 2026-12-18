@@ -6,7 +6,7 @@
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
-| `--pkcRpcUrl` | `ws://localhost:9138` | Port the RPC server and web UIs listen on. Only the port is used to bind, see [RPC server](#rpc-server-auth-key-and-web-uis) |
+| `--pkcRpcUrl` | `ws://localhost:9138` | Address and port the RPC server and web UIs listen on. The default accepts connections from this machine only, see [RPC server](#rpc-server-auth-key-and-web-uis) |
 | `--logPath` | the platform log dir | Directory for the daemon's log files, see [logs.md](logs.md) |
 | `--logMaxFileSize` | `20` | Megabytes at which the daemon moves on to a new log file, see [logs.md](logs.md#where-log-files-are) |
 | `--logMaxTotalSize` | `200` | Megabytes all log files in `--logPath` may take together; the oldest are deleted beyond it |
@@ -52,8 +52,8 @@ pkc rpc: listening on ws://localhost:9138/ (local connections only)
 pkc rpc: listening on ws://localhost:9138/<authKey> (secret auth key for remote connections)
 Bitsocial data path: /home/me/.local/share/bitsocial
 Communities in data path:  [ 'mycommunity.bso' ]
+Only this machine can connect. To accept connections from other machines, restart with --pkcRpcUrl ws://0.0.0.0:9138
 WebUI (seedit - Similar to old reddit UI): http://localhost:9138/<authKey>/seedit
-WebUI (seedit - Similar to old reddit UI): http://192.168.1.6:9138/<authKey>/seedit
 ```
 
 Communities that were started when the daemon last stopped are started again. pkc-js keeps that list in `<dataPath>/rpc-server/`.
@@ -62,18 +62,26 @@ Communities that were started when the daemon last stopped are started again. pk
 
 One HTTP server on the port of `--pkcRpcUrl` serves everything: the pkc-js WebSocket RPC, the web UIs, the package reload endpoints and community export downloads (`/exports/<id>`).
 
-- **It binds every interface.** The hostname in `--pkcRpcUrl` is only used to check whether the port is free and in the URLs the daemon prints. To keep the port private, use a firewall.
-- **`ws://<host>:9138`** (no key) works for local connections only.
-- **`ws://<host>:9138/<authKey>`** works from anywhere. Pass it as `--pkcRpcUrl` to run CLI commands against a remote daemon.
+- **It binds the hostname in `--pkcRpcUrl`**, like kubo binds `Addresses.API`:
 
-The auth key is stored in `<dataPath>/auth-key`. It is generated on the first start (40 characters) and reused after that. Set `PKC_RPC_AUTH_KEY` to choose it; the daemon writes that value to the file. To rotate a generated key, delete the file and restart the daemon.
+  | `--pkcRpcUrl` | Who can connect |
+  | --- | --- |
+  | `ws://localhost:9138` (default) | This machine only. Binds `127.0.0.1` and `::1`, or `127.0.0.1` alone on a machine without IPv6 |
+  | `ws://0.0.0.0:9138` | Any machine that can reach it over IPv4. The Docker image uses this. Use `ws://[::]:9138` for IPv6 |
+  | `ws://192.168.1.6:9138` | Machines that can reach that address. `localhost` does not work then, also not for CLI commands on this machine, which need the same `--pkcRpcUrl` |
+
+  Containers on a bridge network that connect through `host.docker.internal` are not "this machine".
+- **`ws://<host>:9138`** (no key) works for local connections only.
+- **`ws://<host>:9138/<authKey>`** works from every machine that can connect. Pass it as `--pkcRpcUrl` to run CLI commands against a remote daemon.
+
+The auth key is stored in `<dataPath>/auth-key`. It is generated on the first start (40 characters) and reused after that. Set `PKC_RPC_AUTH_KEY` to choose it; the daemon writes that value to the file. To rotate a generated key, delete the file and restart the daemon. On every start the daemon makes the file readable by its owner only (`0600`), except on Windows. If it cannot, for example because another user owns the file, it prints an error and starts with the file as it is; fix the file's owner or mode then.
 
 Each web UI is served twice:
 
 | Path | Who can open it |
 | --- | --- |
 | `/<name>` (e.g. `/seedit`) | Local connections only. A remote connection gets 403. Opened through a non-loopback hostname, it redirects to `http://localhost:<port>/<name>`, because pkc-js only accepts a keyless RPC connection from a loopback origin |
-| `/<authKey>/<name>` | Remote connections. A local connection is redirected to `/<name>` |
+| `/<authKey>/<name>` | Remote connections. A local connection is redirected to `/<name>` on `localhost`, unless the daemon listens on a single non-loopback address, where `localhost` would not work |
 
 "Local" means the connection's source address equals the address it arrived on. A connection from the Docker host into a container is not local, so use the auth-key URL there. Which web UIs are served is covered in [web-uis.md](web-uis.md).
 
@@ -81,7 +89,7 @@ Each web UI is served twice:
 
 | Port | What | Bound to | Set by |
 | --- | --- | --- | --- |
-| 9138 TCP | pkc-js RPC, web UIs, reload endpoints | all interfaces | `--pkcRpcUrl` |
+| 9138 TCP | pkc-js RPC, web UIs, reload endpoints | `127.0.0.1` and `::1` | `--pkcRpcUrl` |
 | 50019 TCP | kubo RPC API | `127.0.0.1` | kubo config `Addresses.API` |
 | 6473 TCP | kubo HTTP gateway | `127.0.0.1` | kubo config `Addresses.Gateway` |
 | 4001 TCP and UDP | kubo swarm | all interfaces | kubo config `Addresses.Swarm` |

@@ -115,7 +115,8 @@ export async function createDaemonFileLogger(options: DaemonFileLoggerOptions): 
     // flushing a burst after the next one is opened, so close() waits for all of them.
     const streamsDone: Promise<void>[] = [];
     const openStream = (filePath: string) => {
-        const s = fs.createWriteStream(filePath, { flags: "a" });
+        // The daemon prints its RPC auth key at start, so keep other users out like the auth-key file does (issue #307)
+        const s = fs.createWriteStream(filePath, { flags: "a", mode: 0o600 });
         s.on("error", () => {
             if (s === stream) failed = true;
         });

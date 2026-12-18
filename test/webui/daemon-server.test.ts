@@ -21,11 +21,8 @@ vi.mock("@pkcprotocol/pkc-js/rpc", () => ({ default: { PKCWsServer: pkcWsServerF
 // The contract we want: if the port can't be bound, startDaemonServer must reject.
 describe("startDaemonServer bind contract", () => {
     it("rejects when the RPC port is already taken (regression for issue #42)", async () => {
-        // The blocker must bind the *same way* the daemon does — no host argument —
-        // so it lands on whatever default Node picks for this platform. On macOS and
-        // Windows that default is the IPv6 wildcard `::` with IPV6_V6ONLY=true, which
-        // does NOT conflict with a 0.0.0.0 bind. Binding the blocker to 127.0.0.1 or
-        // 0.0.0.0 would let the daemon's listen succeed there and never hit EADDRINUSE.
+        // The blocker must bind the same address as the daemon: on macOS and Windows a
+        // wildcard bind does not conflict with one on 127.0.0.1.
         const blocker = net.createServer();
         const port = await new Promise<number>((resolve, reject) => {
             blocker.once("listening", () => {
@@ -34,7 +31,7 @@ describe("startDaemonServer bind contract", () => {
                 else reject(new Error(`unexpected address ${JSON.stringify(addr)}`));
             });
             blocker.once("error", reject);
-            blocker.listen(0);
+            blocker.listen(0, "127.0.0.1");
         });
 
         // Swallow any stray uncaughtException emitted by an unguarded server.listen()

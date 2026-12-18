@@ -21,7 +21,8 @@ import {
     resolveKuboRepoPath,
     describeKuboEndpointMismatch
 } from "../../util.js";
-import { startDaemonServer, webuiLabel } from "../../webui/daemon-server.js";
+import { startDaemonServer, webuiHosts, webuiLabel } from "../../webui/daemon-server.js";
+import { isLoopbackHostname } from "../../webui/listen.js";
 import { printBanner } from "../ascii-banner.js";
 import { loadChallengesIntoPKC, formatChallengeNameVersion } from "../../challenge-packages/challenge-utils.js";
 import { loadPageSortsIntoPKC } from "../../page-sort-packages/page-sort-utils.js";
@@ -92,14 +93,15 @@ export async function runKeepKuboUpTick(deps: KeepKuboUpTickDeps): Promise<void>
 }
 
 export default class Daemon extends Command {
-    static override description = `Run a network-connected Bitsocial node. Once the daemon is running you can create and start your communities and receive publications from users. The daemon will also serve web ui on http that can be accessed through a browser on any machine. Within the web ui users are able to browse, create and manage their communities fully P2P.
+    static override description = `Run a network-connected Bitsocial node. Once the daemon is running you can create and start your communities and receive publications from users. The daemon will also serve web ui on http that can be accessed through a browser on this machine, or on any machine with --pkcRpcUrl ws://0.0.0.0:9138. Within the web ui users are able to browse, create and manage their communities fully P2P.
     Options can be passed to the RPC's instance through flag --pkcOptions.optionName. For a list of pkc options (https://github.com/pkcprotocol/pkc-js?tab=readme-ov-file#pkcoptions)
     If you need to modify ipfs config, you should head to {bitsocial-data-path}/.bitsocial-cli.ipfs/config (or $IPFS_PATH/config if set) and modify the config file
     `;
 
     static override flags = {
         pkcRpcUrl: Flags.url({
-            description: "Specify PKC RPC URL to listen on",
+            description:
+                "PKC RPC URL to listen on. The default accepts connections from this machine only; use ws://0.0.0.0:9138 to accept them from other machines, which need the auth key",
             required: true,
             default: defaults.PKC_RPC_URL
         }),
@@ -162,6 +164,7 @@ export default class Daemon extends Command {
     static override examples = [
         "bitsocial daemon",
         "bitsocial daemon --pkcRpcUrl ws://localhost:53812",
+        "bitsocial daemon --pkcRpcUrl ws://0.0.0.0:9138",
         "bitsocial daemon --pkcOptions.dataPath /tmp/bitsocial-datapath/",
         "bitsocial daemon '--pkcOptions.kuboRpcClientsOptions[0]' https://remoteipfsnode.com",
         "bitsocial daemon --chainProviderUrls https://mainnet.infura.io/v3/YOUR_KEY",
@@ -632,14 +635,16 @@ export default class Daemon extends Command {
                 console.log(`Bitsocial data path: ${path.resolve(mergedPkcOptions.dataPath!)}`);
                 console.log(`Communities in data path: `, daemonServer.listedSub);
 
-                const localIpAddress = "localhost";
-                const remoteIpAddress = getLanIpV4Address() || localIpAddress;
+                if (isLoopbackHostname(pkcRpcUrl.hostname))
+                    console.log(
+                        `Only this machine can connect. To accept connections from other machines, restart with --pkcRpcUrl ws://0.0.0.0:${pkcRpcUrl.port}`
+                    );
+
+                const hosts = webuiHosts({ rpcHostname: pkcRpcUrl.hostname, lanAddress: getLanIpV4Address() });
                 const rpcPort = pkcRpcUrl.port;
                 for (const webui of daemonServer.webuis) {
                     const label = webuiLabel(webui.name);
-                    console.log(`WebUI (${label}): http://${localIpAddress}:${rpcPort}${webui.endpointRemote}`);
-                    if (remoteIpAddress !== localIpAddress)
-                        console.log(`WebUI (${label}): http://${remoteIpAddress}:${rpcPort}${webui.endpointRemote}`);
+                    for (const host of hosts) console.log(`WebUI (${label}): http://${host}:${rpcPort}${webui.endpointRemote}`);
                 }
             };
 

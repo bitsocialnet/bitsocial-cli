@@ -81,4 +81,5 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
     CMD node -e "const net=require('net');const s=net.connect(9138,'localhost',()=>{s.end();process.exit(0)});s.on('error',()=>process.exit(1));setTimeout(()=>process.exit(1),5000)"
 
 ENTRYPOINT ["tini", "--"]
-CMD ["bitsocial", "daemon"]
+# A published port reaches the container over its network interface, not over loopback
+CMD ["bitsocial", "daemon", "--pkcRpcUrl", "ws://0.0.0.0:9138"]

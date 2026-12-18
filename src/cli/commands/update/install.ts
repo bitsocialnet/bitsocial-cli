@@ -2,6 +2,7 @@ import { Args, Flags, Command } from "@oclif/core";
 import { spawn } from "child_process";
 import { existsSync } from "fs";
 import tcpPortUsed from "tcp-port-used";
+import { toConnectableHostname } from "../../../util.js";
 import { fetchLatestVersion, fetchNodeEngine, installGlobal } from "../../../update/npm-registry.js";
 import { unsupportedNodeMessage } from "../../../../bin/node-version-guard.js";
 import { fastInstallGlobal } from "../../../update/fast-update.js";
@@ -245,8 +246,9 @@ export default class Install extends Command {
                 }
 
                 // Wait briefly for the daemon's RPC port to come up
-                const port = Number(new URL(daemon.pkcRpcUrl).port);
-                const started = await tcpPortUsed.waitUntilUsed(port, 500, 30000).then(() => true).catch(() => false);
+                const { port: portString, hostname } = new URL(daemon.pkcRpcUrl);
+                const port = Number(portString);
+                const started = await tcpPortUsed.waitUntilUsedOnHost(port, toConnectableHostname(hostname), 500, 30000).then(() => true).catch(() => false);
                 if (started) {
                     this.log(`  Daemon started (port ${port}).`);
                 } else {

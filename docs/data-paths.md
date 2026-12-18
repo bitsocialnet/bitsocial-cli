@@ -60,7 +60,7 @@ The image is `ghcr.io/bitsocialnet/bitsocial-cli`; tags are described in [versio
 
 | | |
 | --- | --- |
-| Command | `tini -- bitsocial daemon` |
+| Command | `tini -- bitsocial daemon --pkcRpcUrl ws://0.0.0.0:9138` |
 | User | `bitsocial`, uid and gid 1001 |
 | `XDG_DATA_HOME=/data` | Data directory `/data/bitsocial` |
 | `XDG_STATE_HOME=/logs` | Log directory `/logs/bitsocial` |
@@ -73,6 +73,7 @@ The image is `ghcr.io/bitsocialnet/bitsocial-cli`; tags are described in [versio
 Things to know:
 
 - **Use the auth-key URL.** A connection from the host into the container does not count as local, so the web UIs and the RPC need `/<authKey>`. The daemon prints the URLs; read them with `docker compose logs`. Set `PKC_RPC_AUTH_KEY` for a fixed key.
+- **A custom command needs `--pkcRpcUrl ws://0.0.0.0:9138` too.** Without it the daemon listens on the container's loopback only, and the published port 9138 does not reach it.
 - **Run CLI commands inside the container:** `docker exec bitsocial bitsocial community list`. Inside, the daemon is local and no auth key is needed.
 - **`docker logs` shows stdout only.** For debug output run `docker exec bitsocial bitsocial logs -f` ([logs.md](logs.md)).
 - **The two kubo env vars only shape a new volume.** They are written to the kubo config when the repo is first created. On an existing `/data` volume, changing them has no effect on kubo and the daemon warns about the mismatch; edit `/data/bitsocial/.bitsocial-cli.ipfs/config` instead ([kubo.md](kubo.md#which-endpoints-the-daemon-uses)).
