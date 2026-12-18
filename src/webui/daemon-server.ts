@@ -4,7 +4,9 @@ import { fileURLToPath } from "url";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 import fs from "fs/promises";
+import http from "http";
 import { PKCLogger } from "../util.js";
+import { isLoopbackHostname, isReachableOnLocalhost, listenOnRpcHostname } from "./listen.js";
 import { randomBytes } from "crypto";
 import express from "express";
 import { loadChallengesIntoPKC, CHALLENGE_PACKAGE_KIND } from "../challenge-packages/challenge-utils.js";
@@ -49,13 +51,18 @@ export async function _generateModifiedIndexHtmlWithRpcSettings(webuiPath: strin
 // Same loopback hostnames pkc-js's RPC server trusts as a page Origin without the auth key
 function _isLoopbackHostHeader(host: string | undefined): boolean {
     if (!host) return false;
-    let hostname: string;
     try {
-        hostname = new URL(`http://${host}`).hostname.toLowerCase();
+        return isLoopbackHostname(new URL(`http://${host}`).hostname);
     } catch {
         return false;
     }
-    return hostname === "localhost" || hostname.endsWith(".localhost") || hostname === "[::1]" || /^127(\.\d{1,3}){3}$/.test(hostname);
+}
+
+/** The hosts to print web UI URLs for: only the ones a daemon listening on `rpcHostname` answers on */
+export function webuiHosts({ rpcHostname, lanAddress }: { rpcHostname: string; lanAddress: string | undefined }): string[] {
+    if (!isReachableOnLocalhost(rpcHostname)) return [rpcHostname];
+    if (isLoopbackHostname(rpcHostname) || !lanAddress) return ["localhost"];
+    return ["localhost", lanAddress];
 }
 
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
@@ -73,17 +80,23 @@ export function authKeyRoute(authKey: string, suffix: string, { prefix = false }
 
 async function _generateRpcAuthKeyIfNotExisting(pkcDataPath: string) {
     const pkcRpcAuthKeyPath = path.join(pkcDataPath, "auth-key");
+    // Whoever reads this file controls the daemon from any machine that reaches its port, so keep other users out.
+    // `mode` only applies to a file that writeFile creates, so an existing one is tightened first.
+    const mode = 0o600;
+    await fs.chmod(pkcRpcAuthKeyPath, mode).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== "ENOENT") console.error(`Could not make ${pkcRpcAuthKeyPath} readable by its owner only: ${error.message}`);
+    });
     const envAuthKey = process.env["PKC_RPC_AUTH_KEY"];
     let pkcRpcAuthKey: string;
     if (envAuthKey) {
         pkcRpcAuthKey = envAuthKey;
-        await fs.writeFile(pkcRpcAuthKeyPath, pkcRpcAuthKey);
+        await fs.writeFile(pkcRpcAuthKeyPath, pkcRpcAuthKey, { mode });
     } else {
         try {
             pkcRpcAuthKey = await fs.readFile(pkcRpcAuthKeyPath, "utf-8");
         } catch (e) {
             pkcRpcAuthKey = randomBytes(32).toString("base64").replace(/[/+=]/g, "").substring(0, 40);
-            await fs.writeFile(pkcRpcAuthKeyPath, pkcRpcAuthKey, { flag: "wx" });
+            await fs.writeFile(pkcRpcAuthKeyPath, pkcRpcAuthKey, { flag: "wx", mode });
         }
     }
     return pkcRpcAuthKey;
@@ -117,20 +130,9 @@ export async function startDaemonServer(
     // awaiting 'listening' lets startup proceed before the port is accepting connections,
     // and without an 'error' handler a bind failure becomes an uncaughtException that kills
     // the daemon *after* it has already logged "Communities in data path" — see issue #42.
-    const httpServer = await new Promise<import("http").Server>((resolve, reject) => {
-        const server = webuiExpressApp.listen(Number(rpcUrl.port));
-        const onListening = () => {
-            server.off("error", onError);
-            resolve(server);
-        };
-        const onError = (err: Error) => {
-            server.off("listening", onListening);
-            reject(err);
-        };
-        server.once("listening", onListening);
-        server.once("error", onError);
-    });
-    log("HTTP server is running on", "0.0.0.0" + ":" + rpcUrl.port);
+    const httpServer = http.createServer(webuiExpressApp);
+    const listener = await listenOnRpcHostname({ httpServer, hostname: rpcUrl.hostname, port: Number(rpcUrl.port) });
+    log("HTTP server is running on", rpcUrl.host);
     const rpcAuthKey = await _generateRpcAuthKeyIfNotExisting(pkcOptions.dataPath!);
     const PKCRpc = await import("@pkcprotocol/pkc-js/rpc");
 
@@ -184,7 +186,9 @@ export async function startDaemonServer(
                 req.socket.remoteAddress
             );
             if (!isLocal) res.status(403).send("This endpoint does not exist for remote connections");
-            else if (!_isLoopbackHostHeader(req.headers.host)) {
+            else if (!_isLoopbackHostHeader(req.headers.host) && !isReachableOnLocalhost(rpcUrl.hostname)) {
+                res.status(403).send("Open this web UI through the URL with the auth key, which the daemon prints when it starts");
+            } else if (!_isLoopbackHostHeader(req.headers.host)) {
                 // This page connects to RPC without the auth key, and pkc-js only allows that from a
                 // loopback Origin. Opened as http://<LAN IP or hostname>:port/<webui>, it could not connect.
                 res.redirect(`http://localhost:${req.socket.localPort}/${webuiName}`);
@@ -211,7 +215,7 @@ export async function startDaemonServer(
                 req.url
             );
 
-            if (isLocal) {
+            if (isLocal && isReachableOnLocalhost(rpcUrl.hostname)) {
                 res.redirect(`http://localhost:${rpcUrl.port}/${webuiName}`);
             } else {
                 res.set("Cache-Control", "public, max-age=600"); // 600 seconds = 10 minutes
@@ -267,7 +271,7 @@ export async function startDaemonServer(
     const cleanupDaemonServer = async () => {
         if (daemonServerDestroyed) return;
         await rpcServer.destroy();
-        httpServer.close();
+        listener.close();
         daemonServerDestroyed = true;
     };
 
