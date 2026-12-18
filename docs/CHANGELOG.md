@@ -1,5 +1,9 @@
 # Changelog
 
+## <small>0.26.1 (2026-12-18)</small>
+
+* fix(docker): publish the kubo RPC API on loopback only in the examples ([933ccdc](https://github.com/bitsocialnet/bitsocial-cli/commit/933ccdc))
+
 ## 0.26.0 (2026-12-18)
 
 * docs(daemon): say when tightening auth-key fails and which address Docker users open ([f4b81ee](https://github.com/bitsocialnet/bitsocial-cli/commit/f4b81ee))
