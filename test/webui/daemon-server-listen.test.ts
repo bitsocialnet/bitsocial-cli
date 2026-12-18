@@ -120,11 +120,22 @@ describe.runIf(lanAddress)("web UIs when the daemon listens on one LAN address",
     });
 });
 
+// Linux answers on all of 127.0.0.0/8, so several daemons can each take a loopback address and the same port. It connects
+// to 127.0.0.2 from 127.0.0.1 though, which neither this server nor pkc-js counts as local, so the auth key is needed
+it.runIf(process.platform === "linux")("serves the web UI on 127.0.0.2 with the auth key", async () => {
+    const { rpcAuthKey } = await start("ws://127.0.0.2:0");
+    expect((await get("127.0.0.1")).error).toBe("ECONNREFUSED");
+    expect((await get("127.0.0.2", `/${rpcAuthKey}/seedit/`)).status).toBe(200);
+    expect((await get("127.0.0.2", "/seedit/")).status).toBe(403);
+});
+
 describe("webuiHosts", () => {
     it.each([
         ["localhost", ["localhost"]],
         ["127.0.0.1", ["localhost"]],
         ["[::1]", ["localhost"]],
+        ["127.0.0.2", ["127.0.0.2"]], // loopback, but not an address localhost resolves to
+        ["app.localhost", ["app.localhost"]],
         ["0.0.0.0", ["localhost", "192.168.1.6"]],
         ["[::]", ["localhost", "192.168.1.6"]],
         ["192.168.1.6", ["192.168.1.6"]],

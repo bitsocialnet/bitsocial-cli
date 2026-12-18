@@ -12,9 +12,10 @@ export const isLoopbackHostname = (hostname: string): boolean => {
     return bare === "localhost" || bare.endsWith(".localhost") || bare === "::1" || /^127(\.\d{1,3}){3}$/.test(bare);
 };
 
-/** Whether a server listening on `hostname` can be reached at http://localhost */
+/** Whether a server listening on `hostname` can be reached at http://localhost. Not every loopback hostname can:
+ * 127.0.0.2 is an address of its own, which localhost does not resolve to. */
 export const isReachableOnLocalhost = (hostname: string): boolean =>
-    isLoopbackHostname(hostname) || ["0.0.0.0", "::"].includes(withoutBrackets(hostname));
+    ["localhost", "127.0.0.1", "::1", "0.0.0.0", "::"].includes(withoutBrackets(hostname));
 
 const listen = (server: net.Server, port: number, host: string) =>
     new Promise<void>((resolve, reject) => {
