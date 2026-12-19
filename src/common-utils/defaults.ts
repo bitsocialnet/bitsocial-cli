@@ -9,8 +9,6 @@ export default {
     HTTP_TRACKERS: [
         "https://peers.pleb.bot",
         "https://routing.lol",
-        "https://peers.forumindex.com",
-        "https://peers.plebpubsub.xyz",
         "https://routerofbitsocial.xyz",
         "https://bsotracker.online"
     ],
