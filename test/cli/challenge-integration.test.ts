@@ -665,11 +665,11 @@ describe("challenge integration tests", { timeout: 600_000 }, () => {
 
         // A daemon reached through its auth key only serves the reload routes under that prefix
         it("reloads through the auth key URL a remote client would use", { timeout: 60_000 }, async () => {
-            const authUrl = daemonProcess?.capturedStdout?.match(/listening on (\S+) \(secret auth key/)?.[1];
-            expect(authUrl).toBeDefined();
-            expect(new URL(authUrl!).pathname.length).toBeGreaterThan(1);
-            expect((await reloadPageSortsInDaemon(authUrl!)).status).toBe("reloaded");
-            expect((await reloadChallengesInDaemon(authUrl!)).status).toBe("reloaded");
+            const authKey = await fsPromise.readFile(path.join(dataPath, "auth-key"), "utf-8");
+            const authUrl = new URL(rpcWsUrl);
+            authUrl.pathname = authKey;
+            expect((await reloadPageSortsInDaemon(authUrl)).status).toBe("reloaded");
+            expect((await reloadChallengesInDaemon(authUrl)).status).toBe("reloaded");
         });
     });
 });

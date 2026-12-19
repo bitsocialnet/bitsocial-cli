@@ -54,21 +54,21 @@ describe("unsupportedNodeMessage", () => {
         expect(unsupportedNodeMessage("not-a-version", ">=22.19.0")).toBeUndefined();
     });
 
-    // pkc-js 0.0.183 and later declare "^22.23.5 || ^24.22.3 || >=26.13.1", and with the repo's engine-strict
-    // `npm ci` refuses any other Node, so the CLI declares and enforces the same range.
-    it("declares the Node range pkc-js declares", () => {
+    // pkc-js 0.0.194 keeps the Node 22/24 floors; this CLI deliberately raises its Node 26 floor to 26.15.1.
+    it("keeps pkc-js's Node 22/24 floors and raises the Node 26 floor", () => {
         const lock = JSON.parse(fs.readFileSync("package-lock.json", "utf-8"));
-        expect(packageJson.engines.node).toBe(lock.packages["node_modules/@pkcprotocol/pkc-js"].engines.node);
+        expect(lock.packages["node_modules/@pkcprotocol/pkc-js"].engines.node).toBe("^22.23.5 || ^24.22.3 || >=26.13.1");
+        expect(packageJson.engines.node).toBe("^22.23.5 || ^24.22.3 || >=26.15.1");
     });
 
-    it.each(["22.23.4", "22.12.0", "23.11.0", "24.0.0", "24.22.2", "25.9.0", "26.13.0"])("refuses Node %s under the declared range", async (running) => {
+    it.each(["22.23.4", "22.12.0", "23.11.0", "24.0.0", "24.22.2", "25.9.0", "26.13.0", "26.15.0"])("refuses Node %s under the declared range", async (running) => {
         const { unsupportedNodeMessage } = await loadGuard();
         const message = unsupportedNodeMessage(running, packageJson.engines.node)!;
         expect(message).toContain(`Node.js ${running}`);
-        expect(message).toContain("22.23.5 or a later 22.x, 24.22.3 or a later 24.x, or 26.13.1 or later");
+        expect(message).toContain("22.23.5 or a later 22.x, 24.22.3 or a later 24.x, or 26.15.1 or later");
     });
 
-    it.each(["22.23.5", "22.99.0", "24.22.3", "24.30.1", "26.13.1", "27.0.0"])("accepts Node %s under the declared range", async (running) => {
+    it.each(["22.23.5", "22.99.0", "24.22.3", "24.30.1", "26.15.1", "27.0.0"])("accepts Node %s under the declared range", async (running) => {
         const { unsupportedNodeMessage } = await loadGuard();
         expect(unsupportedNodeMessage(running, packageJson.engines.node)).toBeUndefined();
     });

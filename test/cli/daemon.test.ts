@@ -23,7 +23,8 @@ import {
     waitForKuboReady,
     waitForPortFree,
     withKuboBindRetry,
-    isAddressInUseError
+    isAddressInUseError,
+    readDaemonLogEntries
 } from "../helpers/daemon-helpers.js";
 import { preInitKuboWithEphemeralSwarm } from "../helpers/kubo-helpers.js";
 dns.setDefaultResultOrder("ipv4first"); // to be able to resolve localhost
@@ -731,16 +732,28 @@ describe(`bitsocial daemon --pkcRpcUrl`, async () => {
 });
 
 describe(`bitsocial daemon PKC_RPC_AUTH_KEY env var`, async () => {
-    it(`daemon uses PKC_RPC_AUTH_KEY when set`, async () => {
+    it(`uses PKC_RPC_AUTH_KEY for explicit remote URLs without exposing it in output or logs`, async () => {
         const customAuthKey = "my-test-auth-key-1234567890";
+        const dataPath = randomDirectory();
+        const logPath = randomDirectory();
         let daemonProcess: ManagedChildProcess | undefined;
         try {
             const daemon = await startPkcDaemonWithDynamicPorts(
-                (e) => ["--pkcOptions.dataPath", randomDirectory(), "--pkcRpcUrl", e.rpcWsUrl],
-                () => ({ PKC_RPC_AUTH_KEY: customAuthKey })
+                (e) => ["--pkcOptions.dataPath", dataPath, "--logPath", logPath, "--pkcRpcUrl", e.rpcWsUrl],
+                () => ({ PKC_RPC_AUTH_KEY: customAuthKey, DEBUG: "bitsocial*" })
             );
             daemonProcess = daemon.daemonProcess;
-            expect(daemonProcess.capturedStdout).toContain(customAuthKey);
+            expect(await fsPromise.readFile(path.join(dataPath, "auth-key"), "utf-8")).toBe(customAuthKey);
+            expect(`${daemonProcess.capturedStdout}\n${daemonProcess.capturedStderr}`).not.toContain(customAuthKey);
+
+            const explicitRemoteUrl = new URL(daemon.rpcWsUrl);
+            explicitRemoteUrl.pathname = customAuthKey;
+            const rpcClient = new WebSocket(explicitRemoteUrl);
+            await waitForWebSocketOpen(rpcClient);
+            rpcClient.close();
+
+            await waitForCondition(async () => (await readDaemonLogEntries(logPath)).length > 0);
+            expect(JSON.stringify(await readDaemonLogEntries(logPath))).not.toContain(customAuthKey);
         } finally {
             await stopPkcDaemon(daemonProcess);
         }
