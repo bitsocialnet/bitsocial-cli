@@ -38,6 +38,7 @@ describe("bitsocial community export", () => {
     let rpcUrlFlag: string; // --pkcRpcUrl matching the test http server's origin, so the download URL passes origin validation
     let servedContent: Buffer; // what the http server streams for the download
     let serverRequestPaths: string[] = [];
+    let serverAuthorizationHeaders: (string | undefined)[] = [];
     let serverStatusCode: number; // status code the http server responds with
     let destroyMidResponse: boolean; // server kills the socket after a few bytes
 
@@ -95,6 +96,7 @@ describe("bitsocial community export", () => {
 
         httpServer = http.createServer((req, res) => {
             serverRequestPaths.push(req.url ?? "");
+            serverAuthorizationHeaders.push(req.headers.authorization);
             if (destroyMidResponse) {
                 // Announce the full length, send a few bytes, then kill the socket so the
                 // client sees a premature close mid-download
@@ -124,6 +126,7 @@ describe("bitsocial community export", () => {
         tmpDir = randomDirectory();
         servedContent = snapshotContent;
         serverRequestPaths = [];
+        serverAuthorizationHeaders = [];
         serverStatusCode = 200;
         destroyMidResponse = false;
         failExportWith = undefined;
@@ -162,6 +165,29 @@ describe("bitsocial community export", () => {
         expect(downloaded.equals(snapshotContent)).toBe(true);
         // No leftover .partial file
         await expect(fs.stat(destPath + ".partial")).rejects.toThrow();
+    });
+
+    // The RPC server is to require its auth key for the download as it does for the connection (pkcprotocol/pkc-js#743)
+    it("Sends the auth key of --pkcRpcUrl with the download, in a header and not in the url or the output", async () => {
+        const destPath = path.join(tmpDir, "with-auth-key.sqlite");
+        const { result, stdout } = await runCliCommand(`community export ${COMMUNITY_ADDRESS} -o ${destPath} ${rpcUrlFlag}/my-auth-key`);
+
+        expect(result.error).toBeUndefined();
+        expect(serverAuthorizationHeaders).toEqual(["Bearer my-auth-key"]);
+        expect(serverRequestPaths).toEqual([`/exports/${EXPORT_ID}`]);
+        expect(stdout + result.stderr).not.toContain("my-auth-key");
+        expect((await fs.readFile(destPath)).equals(snapshotContent)).toBe(true);
+    });
+
+    it("Sends no Authorization header when --pkcRpcUrl has no auth key", async () => {
+        for (const [name, url] of [
+            ["no-path", rpcUrlFlag],
+            ["slash", `${rpcUrlFlag}/`]
+        ]) {
+            const { result } = await runCliCommand(`community export ${COMMUNITY_ADDRESS} --quiet -o ${path.join(tmpDir, name)} ${url}`);
+            expect(result.error).toBeUndefined();
+        }
+        expect(serverAuthorizationHeaders).toEqual([undefined, undefined]);
     });
 
     it("Requests the private key with --includePrivateKey", async () => {

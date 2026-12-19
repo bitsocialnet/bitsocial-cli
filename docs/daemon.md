@@ -60,7 +60,7 @@ Communities that were started when the daemon last stopped are started again. pk
 
 ## RPC server, auth key and web UIs
 
-One HTTP server on the port of `--pkcRpcUrl` serves everything: the pkc-js WebSocket RPC, the web UIs, the package reload endpoints and community export downloads (`/exports/<id>`).
+One HTTP server on the port of `--pkcRpcUrl` serves everything: the pkc-js WebSocket RPC, the web UIs, the package reload endpoints and community export downloads (`/exports/<id>`). `bitsocial community export` sends the auth key of its `--pkcRpcUrl` with the download, as `Authorization: Bearer <authKey>`.
 
 - **It binds the hostname in `--pkcRpcUrl`**, like kubo binds `Addresses.API`:
 

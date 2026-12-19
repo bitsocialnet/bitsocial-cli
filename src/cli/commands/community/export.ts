@@ -159,7 +159,17 @@ export default class Export extends BaseCommand {
             const parsedRpcUrl = new URL(flags.pkcRpcUrl.toString());
             const expectedDownloadOrigin = `${parsedRpcUrl.protocol === "wss:" ? "https:" : "http:"}//${parsedRpcUrl.host}`;
 
-            await this._downloadAndVerify(finishedRecord, destPath, abortController.signal, flags.quiet, expectedDownloadOrigin);
+            // The path of the RPC URL is the auth key, e.g. ws://host:9138/<authKey>
+            const authKey = parsedRpcUrl.pathname.slice(1) || undefined;
+
+            await this._downloadAndVerify({
+                record: finishedRecord,
+                destPath,
+                signal: abortController.signal,
+                quiet: flags.quiet,
+                expectedOrigin: expectedDownloadOrigin,
+                authKey
+            });
 
             this.log(destPath);
         } catch (e) {
@@ -274,7 +284,21 @@ export default class Export extends BaseCommand {
     }
 
     /** Download the finished snapshot to destPath, verifying its sha256 against the export record. */
-    private async _downloadAndVerify(record: ExportRecord, destPath: string, signal: AbortSignal, quiet: boolean, expectedOrigin: string) {
+    private async _downloadAndVerify({
+        record,
+        destPath,
+        signal,
+        quiet,
+        expectedOrigin,
+        authKey
+    }: {
+        record: ExportRecord;
+        destPath: string;
+        signal: AbortSignal;
+        quiet: boolean;
+        expectedOrigin: string;
+        authKey?: string;
+    }) {
         // The export download contract is GET <rpc-http-origin>/exports/<exportId> — refuse anything else
         // so a misconfigured/compromised RPC server can't use the CLI to fetch arbitrary URLs
         const downloadUrl = new URL(record.url!);
@@ -284,7 +308,9 @@ export default class Export extends BaseCommand {
             );
         }
         this._printProgress(quiet, `Downloading snapshot from ${downloadUrl}\n`);
-        const response = await fetch(downloadUrl, { signal });
+        // In a header, which unlike the URL does not end up in access logs. fetch drops it on a redirect to another
+        // origin. Servers that don't ask for the key on this endpoint ignore it (pkcprotocol/pkc-js#743)
+        const response = await fetch(downloadUrl, { signal, headers: authKey ? { Authorization: `Bearer ${authKey}` } : undefined });
         if (!response.ok || !response.body) {
             this.error(`Failed to download export from ${record.url}: HTTP ${response.status}`);
         }
