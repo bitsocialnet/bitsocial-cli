@@ -1,5 +1,13 @@
 # Changelog
 
+## <small>0.27.3 (2026-12-19)</small>
+
+* fix: do not print the auth key of --pkcRpcUrl, and fix --requireAuthKey edge cases ([eb75fba](https://github.com/bitsocialnet/bitsocial-cli/commit/eb75fba))
+* fix: keep the auth key out of process arguments and the browser console ([667c2c9](https://github.com/bitsocialnet/bitsocial-cli/commit/667c2c9))
+* docs: cover --requireAuthKey in the reload docs and correct the proxy note ([73405da](https://github.com/bitsocialnet/bitsocial-cli/commit/73405da))
+* docs(daemon): warn that ws:// sends the auth key unencrypted ([20dbf1e](https://github.com/bitsocialnet/bitsocial-cli/commit/20dbf1e))
+* feat(daemon): add --requireAuthKey to ask every connection for the auth key ([5b1b729](https://github.com/bitsocialnet/bitsocial-cli/commit/5b1b729)), closes [#307](https://github.com/bitsocialnet/bitsocial-cli/issues/307)
+
 ## <small>0.27.2 (2026-12-19)</small>
 
 * build(deps): upgrade pkc-js to 0.0.196 (#336) ([1a7e049](https://github.com/bitsocialnet/bitsocial-cli/commit/1a7e049)), closes [#336](https://github.com/bitsocialnet/bitsocial-cli/issues/336)

@@ -388,7 +388,7 @@ ARGUMENTS
 
 FLAGS
   --pkcOptions.dataPath=<value>  Data path to install the challenge into
-  --pkcRpcUrl=<value>            (required) [default: ws://localhost:9138/] URL to PKC RPC
+  --pkcRpcUrl=<value>            (required) [default: ws://localhost:9138/, env: PKC_RPC_URL] URL to PKC RPC
 
 DESCRIPTION
   Install a challenge package (npm package name, git URL, tarball URL, or local path)
@@ -422,7 +422,7 @@ ARGUMENTS
 
 FLAGS
   --pkcOptions.dataPath=<value>  Data path to install the challenge into
-  --pkcRpcUrl=<value>            (required) [default: ws://localhost:9138/] URL to PKC RPC
+  --pkcRpcUrl=<value>            (required) [default: ws://localhost:9138/, env: PKC_RPC_URL] URL to PKC RPC
 
 DESCRIPTION
   Install a challenge package (npm package name, git URL, tarball URL, or local path)
@@ -456,7 +456,7 @@ ARGUMENTS
 
 FLAGS
   --pkcOptions.dataPath=<value>  Data path to install the challenge into
-  --pkcRpcUrl=<value>            (required) [default: ws://localhost:9138/] URL to PKC RPC
+  --pkcRpcUrl=<value>            (required) [default: ws://localhost:9138/, env: PKC_RPC_URL] URL to PKC RPC
 
 DESCRIPTION
   Install a challenge package (npm package name, git URL, tarball URL, or local path)
@@ -477,7 +477,7 @@ EXAMPLES
   $ bitsocial challenge install ./my-local-challenge
 ```
 
-_See code: [src/cli/commands/challenge/install.ts](https://github.com/bitsocialnet/bitsocial-cli/blob/v0.27.2/src/cli/commands/challenge/install.ts)_
+_See code: [src/cli/commands/challenge/install.ts](https://github.com/bitsocialnet/bitsocial-cli/blob/v0.27.3/src/cli/commands/challenge/install.ts)_
 
 ## `bitsocial challenge list`
 
@@ -503,7 +503,7 @@ EXAMPLES
   $ bitsocial challenge list -q
 ```
 
-_See code: [src/cli/commands/challenge/list.ts](https://github.com/bitsocialnet/bitsocial-cli/blob/v0.27.2/src/cli/commands/challenge/list.ts)_
+_See code: [src/cli/commands/challenge/list.ts](https://github.com/bitsocialnet/bitsocial-cli/blob/v0.27.3/src/cli/commands/challenge/list.ts)_
 
 ## `bitsocial challenge ls`
 
@@ -544,7 +544,7 @@ FLAGS
   --force                        Remove without checking whether communities still use it (the daemon is not contacted
                                  for the check)
   --pkcOptions.dataPath=<value>  Data path where challenges are installed
-  --pkcRpcUrl=<value>            (required) [default: ws://localhost:9138/] URL to PKC RPC
+  --pkcRpcUrl=<value>            (required) [default: ws://localhost:9138/, env: PKC_RPC_URL] URL to PKC RPC
 
 DESCRIPTION
   Remove an installed challenge package. Refuses while a community's settings.challenges still names it, unless --force
@@ -563,7 +563,7 @@ EXAMPLES
   $ bitsocial challenge remove my-challenge --force
 ```
 
-_See code: [src/cli/commands/challenge/remove.ts](https://github.com/bitsocialnet/bitsocial-cli/blob/v0.27.2/src/cli/commands/challenge/remove.ts)_
+_See code: [src/cli/commands/challenge/remove.ts](https://github.com/bitsocialnet/bitsocial-cli/blob/v0.27.3/src/cli/commands/challenge/remove.ts)_
 
 ## `bitsocial challenge rm NAME`
 
@@ -580,7 +580,7 @@ FLAGS
   --force                        Remove without checking whether communities still use it (the daemon is not contacted
                                  for the check)
   --pkcOptions.dataPath=<value>  Data path where challenges are installed
-  --pkcRpcUrl=<value>            (required) [default: ws://localhost:9138/] URL to PKC RPC
+  --pkcRpcUrl=<value>            (required) [default: ws://localhost:9138/, env: PKC_RPC_URL] URL to PKC RPC
 
 DESCRIPTION
   Remove an installed challenge package. Refuses while a community's settings.challenges still names it, unless --force
@@ -614,7 +614,7 @@ FLAGS
   --force                        Remove without checking whether communities still use it (the daemon is not contacted
                                  for the check)
   --pkcOptions.dataPath=<value>  Data path where challenges are installed
-  --pkcRpcUrl=<value>            (required) [default: ws://localhost:9138/] URL to PKC RPC
+  --pkcRpcUrl=<value>            (required) [default: ws://localhost:9138/, env: PKC_RPC_URL] URL to PKC RPC
 
 DESCRIPTION
   Remove an installed challenge package. Refuses while a community's settings.challenges still names it, unless --force
@@ -648,7 +648,7 @@ FLAGS
   --force                        Remove without checking whether communities still use it (the daemon is not contacted
                                  for the check)
   --pkcOptions.dataPath=<value>  Data path where challenges are installed
-  --pkcRpcUrl=<value>            (required) [default: ws://localhost:9138/] URL to PKC RPC
+  --pkcRpcUrl=<value>            (required) [default: ws://localhost:9138/, env: PKC_RPC_URL] URL to PKC RPC
 
 DESCRIPTION
   Remove an installed challenge package. Refuses while a community's settings.challenges still names it, unless --force
@@ -677,7 +677,7 @@ USAGE
 
 FLAGS
   -f, --jsonFile=<value>        Path to a JSON/JSONC file containing create options (supports comments)
-      --pkcRpcUrl=<value>       (required) [default: ws://localhost:9138/] URL to PKC RPC
+      --pkcRpcUrl=<value>       (required) [default: ws://localhost:9138/, env: PKC_RPC_URL] URL to PKC RPC
       --privateKeyPath=<value>  Private key (PEM) of the community signer that will be used to determine address (if
                                 address is not a domain). If it's not provided then PKC will generate a private key
 
@@ -695,7 +695,7 @@ EXAMPLES
     $ bitsocial community create --jsonFile ./create-options.json
 ```
 
-_See code: [src/cli/commands/community/create.ts](https://github.com/bitsocialnet/bitsocial-cli/blob/v0.27.2/src/cli/commands/community/create.ts)_
+_See code: [src/cli/commands/community/create.ts](https://github.com/bitsocialnet/bitsocial-cli/blob/v0.27.3/src/cli/commands/community/create.ts)_
 
 ## `bitsocial community delete ADDRESSES`
 
@@ -709,7 +709,7 @@ ARGUMENTS
   ADDRESSES...  Addresses of communities to delete. Separated by space
 
 FLAGS
-  --pkcRpcUrl=<value>  (required) [default: ws://localhost:9138/] URL to PKC RPC
+  --pkcRpcUrl=<value>  (required) [default: ws://localhost:9138/, env: PKC_RPC_URL] URL to PKC RPC
 
 DESCRIPTION
   Delete a community permanently.
@@ -720,7 +720,7 @@ EXAMPLES
   $ bitsocial community delete 12D3KooWG3XbzoVyAE6Y9vHZKF64Yuuu4TjdgQKedk14iYmTEPWu
 ```
 
-_See code: [src/cli/commands/community/delete.ts](https://github.com/bitsocialnet/bitsocial-cli/blob/v0.27.2/src/cli/commands/community/delete.ts)_
+_See code: [src/cli/commands/community/delete.ts](https://github.com/bitsocialnet/bitsocial-cli/blob/v0.27.3/src/cli/commands/community/delete.ts)_
 
 ## `bitsocial community edit ADDRESS`
 
@@ -735,7 +735,7 @@ ARGUMENTS
 
 FLAGS
   -f, --jsonFile=<value>   Path to a JSON/JSONC file containing edit options (supports comments)
-      --pkcRpcUrl=<value>  (required) [default: ws://localhost:9138/] URL to PKC RPC
+      --pkcRpcUrl=<value>  (required) [default: ws://localhost:9138/, env: PKC_RPC_URL] URL to PKC RPC
 
 DESCRIPTION
   Edit a community's properties. For a list of properties, visit https://github.com/pkcprotocol/pkc-js
@@ -797,7 +797,7 @@ EXAMPLES
     $ bitsocial community edit bitsocial.bso --jsonFile ./edit-options.json
 ```
 
-_See code: [src/cli/commands/community/edit.ts](https://github.com/bitsocialnet/bitsocial-cli/blob/v0.27.2/src/cli/commands/community/edit.ts)_
+_See code: [src/cli/commands/community/edit.ts](https://github.com/bitsocialnet/bitsocial-cli/blob/v0.27.3/src/cli/commands/community/edit.ts)_
 
 ## `bitsocial community export [ADDRESS]`
 
@@ -820,7 +820,7 @@ FLAGS
                            a restorable backup that keeps the same community address. The daemon may refuse (see
                            `bitsocial daemon --no-allowPrivateKeyExport`)
       --name=<value>       Name of the community to export
-      --pkcRpcUrl=<value>  (required) [default: ws://localhost:9138/] URL to PKC RPC
+      --pkcRpcUrl=<value>  (required) [default: ws://localhost:9138/, env: PKC_RPC_URL] URL to PKC RPC
       --publicKey=<value>  Public key of the community to export
 
 DESCRIPTION
@@ -838,7 +838,7 @@ EXAMPLES
   $ bitsocial community export --publicKey 12D3KooWG3XbzoVyAE6Y9vHZKF64Yuuu4TjdgQKedk14iYmTEPWu
 ```
 
-_See code: [src/cli/commands/community/export.ts](https://github.com/bitsocialnet/bitsocial-cli/blob/v0.27.2/src/cli/commands/community/export.ts)_
+_See code: [src/cli/commands/community/export.ts](https://github.com/bitsocialnet/bitsocial-cli/blob/v0.27.3/src/cli/commands/community/export.ts)_
 
 ## `bitsocial community get [ADDRESS]`
 
@@ -853,7 +853,7 @@ ARGUMENTS
 
 FLAGS
   --name=<value>       Name of the community to fetch
-  --pkcRpcUrl=<value>  (required) [default: ws://localhost:9138/] URL to PKC RPC
+  --pkcRpcUrl=<value>  (required) [default: ws://localhost:9138/, env: PKC_RPC_URL] URL to PKC RPC
   --publicKey=<value>  Public key of the community to fetch
 
 DESCRIPTION
@@ -869,7 +869,7 @@ EXAMPLES
   $ bitsocial community get --publicKey 12D3KooWG3XbzoVyAE6Y9vHZKF64Yuuu4TjdgQKedk14iYmTEPWu
 ```
 
-_See code: [src/cli/commands/community/get.ts](https://github.com/bitsocialnet/bitsocial-cli/blob/v0.27.2/src/cli/commands/community/get.ts)_
+_See code: [src/cli/commands/community/get.ts](https://github.com/bitsocialnet/bitsocial-cli/blob/v0.27.3/src/cli/commands/community/get.ts)_
 
 ## `bitsocial community list`
 
@@ -881,7 +881,7 @@ USAGE
 
 FLAGS
   -q, --quiet              Only display community addresses, one per line
-      --pkcRpcUrl=<value>  (required) [default: ws://localhost:9138/] URL to PKC RPC
+      --pkcRpcUrl=<value>  (required) [default: ws://localhost:9138/, env: PKC_RPC_URL] URL to PKC RPC
 
 DESCRIPTION
   List your communities
@@ -892,7 +892,7 @@ EXAMPLES
   $ bitsocial community list
 ```
 
-_See code: [src/cli/commands/community/list.ts](https://github.com/bitsocialnet/bitsocial-cli/blob/v0.27.2/src/cli/commands/community/list.ts)_
+_See code: [src/cli/commands/community/list.ts](https://github.com/bitsocialnet/bitsocial-cli/blob/v0.27.3/src/cli/commands/community/list.ts)_
 
 ## `bitsocial community start ADDRESSES`
 
@@ -907,7 +907,7 @@ ARGUMENTS
 
 FLAGS
   --concurrency=<value>  [default: 5] Number of communities to start in parallel
-  --pkcRpcUrl=<value>    (required) [default: ws://localhost:9138/] URL to PKC RPC
+  --pkcRpcUrl=<value>    (required) [default: ws://localhost:9138/, env: PKC_RPC_URL] URL to PKC RPC
 
 DESCRIPTION
   Start a community
@@ -926,7 +926,7 @@ EXAMPLES
     $ bitsocial community start $(bitsocial community list -q) --concurrency 1
 ```
 
-_See code: [src/cli/commands/community/start.ts](https://github.com/bitsocialnet/bitsocial-cli/blob/v0.27.2/src/cli/commands/community/start.ts)_
+_See code: [src/cli/commands/community/start.ts](https://github.com/bitsocialnet/bitsocial-cli/blob/v0.27.3/src/cli/commands/community/start.ts)_
 
 ## `bitsocial community stop ADDRESSES`
 
@@ -940,7 +940,7 @@ ARGUMENTS
   ADDRESSES...  Addresses of communities to stop. Separated by space
 
 FLAGS
-  --pkcRpcUrl=<value>  (required) [default: ws://localhost:9138/] URL to PKC RPC
+  --pkcRpcUrl=<value>  (required) [default: ws://localhost:9138/, env: PKC_RPC_URL] URL to PKC RPC
 
 DESCRIPTION
   Stop a community. The community will not publish or receive any publications until it is started again.
@@ -951,7 +951,7 @@ EXAMPLES
   $ bitsocial community stop Qmb99crTbSUfKXamXwZBe829Vf6w5w5TktPkb6WstC9RFW
 ```
 
-_See code: [src/cli/commands/community/stop.ts](https://github.com/bitsocialnet/bitsocial-cli/blob/v0.27.2/src/cli/commands/community/stop.ts)_
+_See code: [src/cli/commands/community/stop.ts](https://github.com/bitsocialnet/bitsocial-cli/blob/v0.27.3/src/cli/commands/community/stop.ts)_
 
 ## `bitsocial daemon`
 
@@ -961,7 +961,7 @@ Run a network-connected Bitsocial node. Once the daemon is running you can creat
 USAGE
   $ bitsocial daemon --pkcRpcUrl <value> --logPath <value> [--logMaxFileSize <value>] [--logMaxTotalSize
     <value>] [--chainProviderUrls <value>...] [--enableIpfsGc] [--ipfsGcIntervalMinutes <value>]
-    [--wssCheckIntervalMinutes <value>] [--allowPrivateKeyExport]
+    [--wssCheckIntervalMinutes <value>] [--allowPrivateKeyExport] [--requireAuthKey]
 
 FLAGS
   --[no-]allowPrivateKeyExport       Allow RPC clients to request community exports that include the community signer's
@@ -984,6 +984,9 @@ FLAGS
   --pkcRpcUrl=<value>                (required) [default: ws://localhost:9138/] PKC RPC URL to listen on. The default
                                      accepts connections from this machine only; use ws://0.0.0.0:9138 to accept them
                                      from other machines, which need the auth key
+  --requireAuthKey                   Require the auth key from every RPC and web UI connection, also from this machine.
+                                     Turn it on when a reverse proxy or tunnel on this machine forwards to the daemon,
+                                     or when the machine runs containers or users you do not trust
   --wssCheckIntervalMinutes=<value>  [default: 15] How often to check that this node's announced browser (WSS) addresses
                                      still complete a handshake within the 6 seconds a browser allows, in minutes. Warns
                                      when one has become slow or stopped working. 0 turns the check off
@@ -1013,9 +1016,11 @@ EXAMPLES
   $ bitsocial daemon --chainProviderUrls https://mainnet.infura.io/v3/YOUR_KEY
 
   $ bitsocial daemon --no-allowPrivateKeyExport
+
+  $ bitsocial daemon --requireAuthKey
 ```
 
-_See code: [src/cli/commands/daemon.ts](https://github.com/bitsocialnet/bitsocial-cli/blob/v0.27.2/src/cli/commands/daemon.ts)_
+_See code: [src/cli/commands/daemon.ts](https://github.com/bitsocialnet/bitsocial-cli/blob/v0.27.3/src/cli/commands/daemon.ts)_
 
 ## `bitsocial help [COMMAND]`
 
@@ -1103,7 +1108,7 @@ EXAMPLES
     $ bitsocial logs --json --level error | jq -r 'select(.tags.publicKey == "'"$PUBLIC_KEY"'") | .msg'
 ```
 
-_See code: [src/cli/commands/logs.ts](https://github.com/bitsocialnet/bitsocial-cli/blob/v0.27.2/src/cli/commands/logs.ts)_
+_See code: [src/cli/commands/logs.ts](https://github.com/bitsocialnet/bitsocial-cli/blob/v0.27.3/src/cli/commands/logs.ts)_
 
 ## `bitsocial page-sort add PACKAGE`
 
@@ -1118,7 +1123,7 @@ ARGUMENTS
 
 FLAGS
   --pkcOptions.dataPath=<value>  Data path to install the page sort into
-  --pkcRpcUrl=<value>            (required) [default: ws://localhost:9138/] URL to PKC RPC
+  --pkcRpcUrl=<value>            (required) [default: ws://localhost:9138/, env: PKC_RPC_URL] URL to PKC RPC
 
 DESCRIPTION
   Install a page sort package (npm package name, git URL, tarball URL, or local path)
@@ -1148,7 +1153,7 @@ ARGUMENTS
 
 FLAGS
   --pkcOptions.dataPath=<value>  Data path to install the page sort into
-  --pkcRpcUrl=<value>            (required) [default: ws://localhost:9138/] URL to PKC RPC
+  --pkcRpcUrl=<value>            (required) [default: ws://localhost:9138/, env: PKC_RPC_URL] URL to PKC RPC
 
 DESCRIPTION
   Install a page sort package (npm package name, git URL, tarball URL, or local path)
@@ -1178,7 +1183,7 @@ ARGUMENTS
 
 FLAGS
   --pkcOptions.dataPath=<value>  Data path to install the page sort into
-  --pkcRpcUrl=<value>            (required) [default: ws://localhost:9138/] URL to PKC RPC
+  --pkcRpcUrl=<value>            (required) [default: ws://localhost:9138/, env: PKC_RPC_URL] URL to PKC RPC
 
 DESCRIPTION
   Install a page sort package (npm package name, git URL, tarball URL, or local path)
@@ -1195,7 +1200,7 @@ EXAMPLES
   $ bitsocial page-sort install ./my-local-page-sort
 ```
 
-_See code: [src/cli/commands/page-sort/install.ts](https://github.com/bitsocialnet/bitsocial-cli/blob/v0.27.2/src/cli/commands/page-sort/install.ts)_
+_See code: [src/cli/commands/page-sort/install.ts](https://github.com/bitsocialnet/bitsocial-cli/blob/v0.27.3/src/cli/commands/page-sort/install.ts)_
 
 ## `bitsocial page-sort list`
 
@@ -1221,7 +1226,7 @@ EXAMPLES
   $ bitsocial page-sort list -q
 ```
 
-_See code: [src/cli/commands/page-sort/list.ts](https://github.com/bitsocialnet/bitsocial-cli/blob/v0.27.2/src/cli/commands/page-sort/list.ts)_
+_See code: [src/cli/commands/page-sort/list.ts](https://github.com/bitsocialnet/bitsocial-cli/blob/v0.27.3/src/cli/commands/page-sort/list.ts)_
 
 ## `bitsocial page-sort ls`
 
@@ -1262,7 +1267,7 @@ FLAGS
   --force                        Remove without checking whether communities still use it (the daemon is not contacted
                                  for the check)
   --pkcOptions.dataPath=<value>  Data path where page sorts are installed
-  --pkcRpcUrl=<value>            (required) [default: ws://localhost:9138/] URL to PKC RPC
+  --pkcRpcUrl=<value>            (required) [default: ws://localhost:9138/, env: PKC_RPC_URL] URL to PKC RPC
 
 DESCRIPTION
   Remove an installed page sort package. Refuses while a community's settings.pages still names it, unless --force is
@@ -1279,7 +1284,7 @@ EXAMPLES
   $ bitsocial page-sort remove @pkcprotocol/active-page-sort --force
 ```
 
-_See code: [src/cli/commands/page-sort/remove.ts](https://github.com/bitsocialnet/bitsocial-cli/blob/v0.27.2/src/cli/commands/page-sort/remove.ts)_
+_See code: [src/cli/commands/page-sort/remove.ts](https://github.com/bitsocialnet/bitsocial-cli/blob/v0.27.3/src/cli/commands/page-sort/remove.ts)_
 
 ## `bitsocial page-sort rm NAME`
 
@@ -1296,7 +1301,7 @@ FLAGS
   --force                        Remove without checking whether communities still use it (the daemon is not contacted
                                  for the check)
   --pkcOptions.dataPath=<value>  Data path where page sorts are installed
-  --pkcRpcUrl=<value>            (required) [default: ws://localhost:9138/] URL to PKC RPC
+  --pkcRpcUrl=<value>            (required) [default: ws://localhost:9138/, env: PKC_RPC_URL] URL to PKC RPC
 
 DESCRIPTION
   Remove an installed page sort package. Refuses while a community's settings.pages still names it, unless --force is
@@ -1328,7 +1333,7 @@ FLAGS
   --force                        Remove without checking whether communities still use it (the daemon is not contacted
                                  for the check)
   --pkcOptions.dataPath=<value>  Data path where page sorts are installed
-  --pkcRpcUrl=<value>            (required) [default: ws://localhost:9138/] URL to PKC RPC
+  --pkcRpcUrl=<value>            (required) [default: ws://localhost:9138/, env: PKC_RPC_URL] URL to PKC RPC
 
 DESCRIPTION
   Remove an installed page sort package. Refuses while a community's settings.pages still names it, unless --force is
@@ -1360,7 +1365,7 @@ FLAGS
   --force                        Remove without checking whether communities still use it (the daemon is not contacted
                                  for the check)
   --pkcOptions.dataPath=<value>  Data path where page sorts are installed
-  --pkcRpcUrl=<value>            (required) [default: ws://localhost:9138/] URL to PKC RPC
+  --pkcRpcUrl=<value>            (required) [default: ws://localhost:9138/, env: PKC_RPC_URL] URL to PKC RPC
 
 DESCRIPTION
   Remove an installed page sort package. Refuses while a community's settings.pages still names it, unless --force is
@@ -1400,7 +1405,7 @@ EXAMPLES
   $ bitsocial reachability disable --purge
 ```
 
-_See code: [src/cli/commands/reachability/disable.ts](https://github.com/bitsocialnet/bitsocial-cli/blob/v0.27.2/src/cli/commands/reachability/disable.ts)_
+_See code: [src/cli/commands/reachability/disable.ts](https://github.com/bitsocialnet/bitsocial-cli/blob/v0.27.3/src/cli/commands/reachability/disable.ts)_
 
 ## `bitsocial reachability enable`
 
@@ -1420,7 +1425,7 @@ EXAMPLES
   $ bitsocial reachability enable
 ```
 
-_See code: [src/cli/commands/reachability/enable.ts](https://github.com/bitsocialnet/bitsocial-cli/blob/v0.27.2/src/cli/commands/reachability/enable.ts)_
+_See code: [src/cli/commands/reachability/enable.ts](https://github.com/bitsocialnet/bitsocial-cli/blob/v0.27.3/src/cli/commands/reachability/enable.ts)_
 
 ## `bitsocial reachability setup`
 
@@ -1461,7 +1466,7 @@ EXAMPLES
   $ bitsocial reachability setup --no-autotls
 ```
 
-_See code: [src/cli/commands/reachability/setup.ts](https://github.com/bitsocialnet/bitsocial-cli/blob/v0.27.2/src/cli/commands/reachability/setup.ts)_
+_See code: [src/cli/commands/reachability/setup.ts](https://github.com/bitsocialnet/bitsocial-cli/blob/v0.27.3/src/cli/commands/reachability/setup.ts)_
 
 ## `bitsocial reachability status`
 
@@ -1487,7 +1492,7 @@ EXAMPLES
   $ bitsocial reachability status --json
 ```
 
-_See code: [src/cli/commands/reachability/status.ts](https://github.com/bitsocialnet/bitsocial-cli/blob/v0.27.2/src/cli/commands/reachability/status.ts)_
+_See code: [src/cli/commands/reachability/status.ts](https://github.com/bitsocialnet/bitsocial-cli/blob/v0.27.3/src/cli/commands/reachability/status.ts)_
 
 ## `bitsocial update check`
 
@@ -1504,7 +1509,7 @@ EXAMPLES
   $ bitsocial update check
 ```
 
-_See code: [src/cli/commands/update/check.ts](https://github.com/bitsocialnet/bitsocial-cli/blob/v0.27.2/src/cli/commands/update/check.ts)_
+_See code: [src/cli/commands/update/check.ts](https://github.com/bitsocialnet/bitsocial-cli/blob/v0.27.3/src/cli/commands/update/check.ts)_
 
 ## `bitsocial update install [VERSION]`
 
@@ -1536,7 +1541,7 @@ EXAMPLES
   $ bitsocial update install --no-restart-daemons
 ```
 
-_See code: [src/cli/commands/update/install.ts](https://github.com/bitsocialnet/bitsocial-cli/blob/v0.27.2/src/cli/commands/update/install.ts)_
+_See code: [src/cli/commands/update/install.ts](https://github.com/bitsocialnet/bitsocial-cli/blob/v0.27.3/src/cli/commands/update/install.ts)_
 
 ## `bitsocial update versions`
 
@@ -1558,7 +1563,7 @@ EXAMPLES
   $ bitsocial update versions --limit 5
 ```
 
-_See code: [src/cli/commands/update/versions.ts](https://github.com/bitsocialnet/bitsocial-cli/blob/v0.27.2/src/cli/commands/update/versions.ts)_
+_See code: [src/cli/commands/update/versions.ts](https://github.com/bitsocialnet/bitsocial-cli/blob/v0.27.3/src/cli/commands/update/versions.ts)_
 <!-- commandsstop -->
 
 ## Contribution
