@@ -15,6 +15,7 @@
 | `--ipfsGcIntervalMinutes` | `60` | How often |
 | `--wssCheckIntervalMinutes` | `15` | How often the daemon checks that its announced browser (WSS) addresses still complete a handshake in the time a browser allows. `0` turns it off, and the largest value is `35791` (about 24.8 days). See [reachability.md](reachability.md#the-periodic-wss-check) |
 | `--[no-]allowPrivateKeyExport` | on | Whether RPC clients may request community exports that include the signer's private key |
+| `--requireAuthKey` | off | Require the auth key from every connection, also from this machine, see [Requiring the auth key from every connection](#requiring-the-auth-key-from-every-connection) |
 | `--pkcOptions.<name>` | | Any pkc-js option, passed to the RPC server's pkc-js instance |
 
 Defaults for `pkcOptions`: `dataPath` is the platform data dir ([data-paths.md](data-paths.md)) and `httpRoutersOptions` is the router list in `src/common-utils/defaults.ts`. The daemon prints the merged options at start as `PKC options: {...}`.
@@ -72,7 +73,7 @@ One HTTP server on the port of `--pkcRpcUrl` serves everything: the pkc-js WebSo
 
   Containers on a bridge network that connect through `host.docker.internal` are not "this machine".
 - **`ws://<host>:9138`** (no key) works for local connections only.
-- **`ws://<host>:9138/<authKey>`** works from every machine that can connect. Pass it as `--pkcRpcUrl` to run CLI commands against a remote daemon.
+- **`ws://<host>:9138/<authKey>`** works from every machine that can connect. Pass it as `--pkcRpcUrl` to run CLI commands against a remote daemon. `ws://` is not encrypted, so anyone who can watch the network in between can read the key: reach a remote daemon through an encrypted tunnel such as WireGuard or SSH, or through a TLS proxy with `--requireAuthKey`.
 
 The auth key is stored in `<dataPath>/auth-key`. It is generated on the first start (40 characters) and reused after that. Set `PKC_RPC_AUTH_KEY` to choose it; the daemon writes that value to the file. To rotate a generated key, delete the file and restart the daemon. On every start the daemon makes the file readable by its owner only (`0600`), except on Windows. If it cannot, for example because another user owns the file, it prints an error and starts with the file as it is; fix the file's owner or mode then. The daemon never prints the key or a URL that contains it: retrieve it from this owner-only file when intentionally constructing a remote RPC or web UI URL.
 
@@ -84,6 +85,22 @@ Each web UI is served twice:
 | `/<authKey>/<name>` | Remote connections. A local connection is redirected to `/<name>` on `localhost`, unless the daemon listens on a single non-loopback address, where `localhost` would not work |
 
 "Local" means the connection's source address equals the address it arrived on. A connection from the Docker host into a container is not local, so use the auth-key URL there. Which web UIs are served is covered in [web-uis.md](web-uis.md).
+
+### Requiring the auth key from every connection
+
+Like kubo's RPC API, the daemon trusts its own machine by default: a local connection gets full control without the key, including exports with a community's private key unless `--no-allowPrivateKeyExport` is set. `--requireAuthKey` asks every connection for the key, like kubo's `API.Authorizations`. Turn it on when:
+
+- **A reverse proxy or tunnel on the same machine forwards to the daemon.** Its connections are local, so remote clients would not need the key. A proxy that adds `X-Forwarded-For` does not change that: pkc-js then asks an RPC connection for the key, but the web UI pages and the reload endpoints do not look at the header, and SSH tunnels and TCP forwarders cannot add it.
+- **The machine runs containers with host networking, or has OS users, that you do not trust.** This flag does not cover kubo's API on port 50019, which asks for no key and stays open to them.
+
+With the flag on:
+
+- CLI commands need the key in the URL: `bitsocial community list --pkcRpcUrl "ws://localhost:9138/$(cat <dataPath>/auth-key)"`. The same goes for `challenge install` and `page-sort install`, which ask the daemon to reload its packages.
+- The web UIs open at `/<authKey>/<name>` only. `/<name>` answers 403.
+- Clients that connect to `ws://localhost:9138` without a key stop working. That includes `bitsocial-seeder` and the seedit and 5chan desktop apps when they use this daemon.
+- The daemon does not start with a key that a URL changes, such as one with a space. Letters, digits, `-` and `_` are safe, and a generated key always works.
+
+It does not protect against a program running as the daemon's own OS user, which can read `auth-key` and the community databases. Export downloads (`/exports/<id>`) do not ask for the key in either mode; their random id protects them.
 
 ## Ports
 

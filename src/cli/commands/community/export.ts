@@ -1,6 +1,7 @@
 import { Args, Flags } from "@oclif/core";
 import { BaseCommand } from "../../base-command.js";
 import defaults from "../../../common-utils/defaults.js";
+import { printableRpcUrl } from "../../../common-utils/rpc-url.js";
 import { PKCLogger } from "../../../util.js";
 
 import { createHash } from "node:crypto";
@@ -124,7 +125,7 @@ export default class Export extends BaseCommand {
             const community = (await pkc.createCommunity(lookupParam)) as unknown as Partial<ExportableCommunity>;
             if (typeof community.export !== "function") {
                 this.error(
-                    `Community is not local to the RPC server at ${flags.pkcRpcUrl}. Only communities created on this daemon can be exported`
+                    `Community is not local to the RPC server at ${printableRpcUrl(flags.pkcRpcUrl)}. Only communities created on this daemon can be exported`
                 );
             }
             const exportableCommunity = community as ExportableCommunity;

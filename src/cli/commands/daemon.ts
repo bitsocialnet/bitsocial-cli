@@ -23,6 +23,7 @@ import {
 } from "../../util.js";
 import { startDaemonServer, webuiHosts, webuiLabel } from "../../webui/daemon-server.js";
 import { isLoopbackHostname } from "../../webui/listen.js";
+import { printableRpcUrl } from "../../common-utils/rpc-url.js";
 import { printBanner } from "../ascii-banner.js";
 import { loadChallengesIntoPKC, formatChallengeNameVersion } from "../../challenge-packages/challenge-utils.js";
 import { loadPageSortsIntoPKC } from "../../page-sort-packages/page-sort-utils.js";
@@ -158,6 +159,12 @@ export default class Daemon extends Command {
                 "Allow RPC clients to request community exports that include the community signer's private key (`bitsocial community export --includePrivateKey`). Disable with --no-allowPrivateKeyExport when exposing the RPC to untrusted clients",
             allowNo: true,
             default: true
+        }),
+
+        requireAuthKey: Flags.boolean({
+            description:
+                "Require the auth key from every RPC and web UI connection, also from this machine. Turn it on when a reverse proxy or tunnel on this machine forwards to the daemon, or when the machine runs containers or users you do not trust",
+            default: false
         })
     };
 
@@ -169,6 +176,7 @@ export default class Daemon extends Command {
         "bitsocial daemon '--pkcOptions.kuboRpcClientsOptions[0]' https://remoteipfsnode.com",
         "bitsocial daemon --chainProviderUrls https://mainnet.infura.io/v3/YOUR_KEY",
         "bitsocial daemon --no-allowPrivateKeyExport",
+        "bitsocial daemon --requireAuthKey",
     ];
 
     private _setupLogger() {
@@ -370,9 +378,9 @@ export default class Daemon extends Command {
             const isRpcPortAlreadyTaken = await tcpPortUsed.check(Number(pkcRpcUrl.port), rpcConnectHostname);
             if (isRpcPortAlreadyTaken) {
                 this.error(
-                    `PKC RPC port is already in use at ${pkcRpcUrl} (another bitsocial daemon is likely running). ` +
-                        `To talk to the running daemon, use other bitsocial commands with --pkcRpcUrl ${pkcRpcUrl} ` +
-                        `(e.g. 'bitsocial community list --pkcRpcUrl ${pkcRpcUrl}'). ` +
+                    `PKC RPC port is already in use at ${printableRpcUrl(pkcRpcUrl)} (another bitsocial daemon is likely running). ` +
+                        `To talk to the running daemon, use other bitsocial commands with --pkcRpcUrl ${printableRpcUrl(pkcRpcUrl)} ` +
+                        `(e.g. 'bitsocial community list --pkcRpcUrl ${printableRpcUrl(pkcRpcUrl)}'). ` +
                         `To run a second daemon, restart with a different port, e.g. --pkcRpcUrl ws://${pkcRpcUrl.hostname}:${Number(pkcRpcUrl.port) + 1}.`
                 );
             }
@@ -611,7 +619,7 @@ export default class Daemon extends Command {
                 const isRpcPortTaken = await tcpPortUsed.check(Number(pkcRpcUrl.port), rpcConnectHostname);
                 if (isRpcPortTaken) {
                     throw new Error(
-                        `PKC RPC port ${pkcRpcUrl.hostname}:${pkcRpcUrl.port} (${pkcRpcUrl}) became occupied before the daemon could bind it.`
+                        `PKC RPC port ${pkcRpcUrl.hostname}:${pkcRpcUrl.port} (${printableRpcUrl(pkcRpcUrl)}) became occupied before the daemon could bind it.`
                     );
                 }
 
@@ -625,12 +633,14 @@ export default class Daemon extends Command {
                     console.log(`Loaded page sort packages: ${loadedPageSorts.map(formatChallengeNameVersion).join(", ")}`);
 
                 daemonServer = await startDaemonServer(pkcRpcUrl, ipfsGatewayEndpoint, mergedPkcOptions, {
-                    allowPrivateKeyExport: flags.allowPrivateKeyExport
+                    allowPrivateKeyExport: flags.allowPrivateKeyExport,
+                    requireAuthKey: flags.requireAuthKey
                 });
 
                 startedOwnRpc = true;
-                console.log(`pkc rpc: listening on ${pkcRpcUrl} (local connections only)`);
-                console.log(`pkc rpc: remote connections require the auth key in ${path.join(mergedPkcOptions.dataPath!, "auth-key")}`);
+                const whoNeedsTheKey = flags.requireAuthKey ? "every connection requires" : "remote connections require";
+                console.log(`pkc rpc: listening on ${printableRpcUrl(pkcRpcUrl)}${flags.requireAuthKey ? "" : " (local connections only)"}`);
+                console.log(`pkc rpc: ${whoNeedsTheKey} the auth key in ${path.join(mergedPkcOptions.dataPath!, "auth-key")}`);
 
                 console.log(`Bitsocial data path: ${path.resolve(mergedPkcOptions.dataPath!)}`);
                 console.log(`Communities in data path: `, daemonServer.listedSub);

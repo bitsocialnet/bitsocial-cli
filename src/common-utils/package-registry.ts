@@ -6,6 +6,7 @@ import fs from "fs/promises";
 import type { Dirent } from "fs";
 import decompress from "decompress";
 import defaults from "./defaults.js";
+import { printableRpcUrl } from "./rpc-url.js";
 import { ensureNpmAvailable, runNpmInstall, runNpmPack, verifyNativeModuleAbi } from "./npm.js";
 
 // npm packages that plug into one of pkc-js's registries (PKC.challenges, PKC.pageSorts). Every kind installs the
@@ -406,10 +407,10 @@ export function installReloadWarning(
     const nameVersion = formatPackageNameVersion({ name: installed.name, version: installed.version ?? "" });
     if (reload.status === "unreachable") return undefined;
     if (reload.status === "failed")
-        return `The daemon at ${pkcRpcUrl} failed to reload its ${kind.label}s (${reload.error}). Restart it to load ${nameVersion}.`;
+        return `The daemon at ${printableRpcUrl(pkcRpcUrl)} failed to reload its ${kind.label}s (${reload.error}). Restart it to load ${nameVersion}.`;
     if (reload.loaded.includes(nameVersion)) return undefined;
     return (
-        `The daemon at ${pkcRpcUrl} reloaded its ${kind.label}s without ${nameVersion}, so it keeps serving what it had before. ` +
+        `The daemon at ${printableRpcUrl(pkcRpcUrl)} reloaded its ${kind.label}s without ${nameVersion}, so it keeps serving what it had before. ` +
         `Either the package failed to import in the daemon (see \`bitsocial logs\`), or the daemon uses another --pkcOptions.dataPath.`
     );
 }
@@ -424,12 +425,12 @@ export function removeReloadWarning(
     if (reload.status === "unreachable") return undefined;
     if (reload.status === "failed")
         return (
-            `The daemon at ${pkcRpcUrl} failed to reload its ${kind.label}s (${reload.error}), ` +
+            `The daemon at ${printableRpcUrl(pkcRpcUrl)} failed to reload its ${kind.label}s (${reload.error}), ` +
             `so it keeps ${name} loaded until it restarts.`
         );
     if (!reload.loaded.some((entry) => entry === name || entry.startsWith(`${name}@`))) return undefined;
     return (
-        `The daemon at ${pkcRpcUrl} still has ${name} loaded. ` +
+        `The daemon at ${printableRpcUrl(pkcRpcUrl)} still has ${name} loaded. ` +
         `It reads ${kind.label}s from its own data path, which is not the one ${name} was removed from.`
     );
 }
