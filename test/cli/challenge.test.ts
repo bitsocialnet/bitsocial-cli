@@ -569,7 +569,7 @@ describe("bitsocial challenge install/remove: what the daemon reload reports", (
 
     beforeAll(async () => {
         server = createServer((req, res) => {
-            if (req.method === "POST" && req.url === "/api/challenges/reload") {
+            if (req.method === "POST" && ["/api/challenges/reload", "/my-secret-key/api/challenges/reload"].includes(req.url ?? "")) {
                 res.writeHead(reloadResponse.status, { "content-type": "application/json" });
                 res.end(JSON.stringify(reloadResponse.body));
                 return;
@@ -586,10 +586,10 @@ describe("bitsocial challenge install/remove: what the daemon reload reports", (
         await new Promise<void>((resolve) => server.close(() => resolve()));
     });
 
-    const install = async () => {
+    const install = async (pkcRpcUrl = rpcUrl) => {
         const srcDir = path.join(randomDirectory(), "reload-report-challenge");
         await createMinimalChallengeDir(srcDir, "reload-report-challenge", { version: "2.0.0" });
-        return runBitsocialChallenge(["install", srcDir, "--pkcOptions.dataPath", randomDirectory(), "--pkcRpcUrl", rpcUrl]);
+        return runBitsocialChallenge(["install", srcDir, "--pkcOptions.dataPath", randomDirectory(), "--pkcRpcUrl", pkcRpcUrl]);
     };
 
     const removeWithForce = async () => {
@@ -597,6 +597,16 @@ describe("bitsocial challenge install/remove: what the daemon reload reports", (
         await createMinimalChallengeDir(path.join(dataPath, "challenges", "test-challenge"), "test-challenge", { version: "1.0.0" });
         return runBitsocialChallenge(["remove", "test-challenge", "--force", "--pkcOptions.dataPath", dataPath, "--pkcRpcUrl", rpcUrl]);
     };
+
+    it("install does not print the auth key in --pkcRpcUrl", async () => {
+        reloadResponse = { status: 200, body: { ok: true, challenges: ["reload-report-challenge@2.0.0"] } };
+        const reloaded = await install(`${rpcUrl}/my-secret-key`);
+        expect(reloaded.stdout).toContain(`reloaded reload-report-challenge@2.0.0 in the daemon at ${rpcUrl}/<auth-key>`);
+        reloadResponse = { status: 500, body: { ok: false, error: "Error: disk on fire" } };
+        const failed = await install(`${rpcUrl}/my-secret-key`);
+        expect(unwrap(failed.stderr)).toContain(`The daemon at ${rpcUrl}/<auth-key> failed to reload`);
+        for (const result of [reloaded, failed]) expect(`${result.stdout}${result.stderr}`).not.toContain("my-secret-key");
+    });
 
     it("install says it reloaded the package when the daemon reports it loaded", async () => {
         reloadResponse = { status: 200, body: { ok: true, challenges: ["other-challenge@1.0.0", "reload-report-challenge@2.0.0"] } };

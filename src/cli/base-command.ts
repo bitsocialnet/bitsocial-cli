@@ -1,5 +1,6 @@
 import { Command, Flags } from "@oclif/core";
 import defaults from "../common-utils/defaults.js";
+import { printableRpcUrl } from "../common-utils/rpc-url.js";
 import PKC from "@pkcprotocol/pkc-js";
 import { PKCLogger, getCliLoggerRoot, setupDebugLogger } from "../util.js";
 type PKCInstance = Awaited<ReturnType<typeof PKC>>;
@@ -15,6 +16,8 @@ export abstract class BaseCommand extends Command {
         pkcRpcUrl: Flags.url({
             summary: "URL to PKC RPC",
             required: true,
+            // Other users of the machine can read a command's arguments, and this URL can hold the auth key
+            env: "PKC_RPC_URL",
             default: defaults.PKC_RPC_URL
         })
     };
@@ -40,7 +43,7 @@ export abstract class BaseCommand extends Command {
         await new Promise<void>((resolve, reject) => {
             const timeout = setTimeout(() => {
                 const lastError = errors[errors.length - 1];
-                reject(lastError ?? new Error(`Timed out waiting for RPC server at ${pkcRpcUrl} to respond`));
+                reject(lastError ?? new Error(`Timed out waiting for RPC server at ${printableRpcUrl(pkcRpcUrl)} to respond`));
             }, 20000);
             // pkc-js stops reconnecting once the server refuses the auth key, so no communities list can follow:
             // report it now instead of after the timeout
@@ -60,7 +63,7 @@ export abstract class BaseCommand extends Command {
             if (isAuthRequiredError(err)) {
                 throw err;
             }
-            throw new Error(`Could not connect to the daemon at ${pkcRpcUrl}. Is it running? Start it with: bitsocial daemon`);
+            throw new Error(`Could not connect to the daemon at ${printableRpcUrl(pkcRpcUrl)}. Is it running? Start it with: bitsocial daemon`);
         });
         return pkc;
     }
