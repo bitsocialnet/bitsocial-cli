@@ -1,5 +1,15 @@
 # Changelog
 
+## <small>0.27.2 (2026-12-19)</small>
+
+* build(deps): upgrade pkc-js to 0.0.196 (#336) ([1a7e049](https://github.com/bitsocialnet/bitsocial-cli/commit/1a7e049)), closes [#336](https://github.com/bitsocialnet/bitsocial-cli/issues/336)
+  * pkc-js [0.0.196](https://github.com/pkcprotocol/pkc-js/releases/tag/v0.0.196) (2026-12-19)
+    * fix(community): store every finished export and share exports between a community's instances ([#734](https://github.com/pkcprotocol/pkc-js/issues/734)) ([1b5cb7e](https://github.com/pkcprotocol/pkc-js/commit/1b5cb7ec802774806f389babe40d0e2f3d7d6f38)), closes [#668](https://github.com/pkcprotocol/pkc-js/issues/668) [#632](https://github.com/pkcprotocol/pkc-js/issues/632) [#622](https://github.com/pkcprotocol/pkc-js/issues/622)
+  * pkc-js [0.0.195](https://github.com/pkcprotocol/pkc-js/releases/tag/v0.0.195) (2026-12-19)
+    * BREAKING CHANGE(deps): pkc-js now requires Node ^22.23.5, ^24.22.3 or >=26.15.1. Upgrade Node before upgrading pkc-js; projects with engine-strict enabled will refuse other Node versions.
+    * fix(kubo): import signers with the kubo client, only ignore "key already exists" errors ([#725](https://github.com/pkcprotocol/pkc-js/issues/725)) ([#737](https://github.com/pkcprotocol/pkc-js/issues/737)) ([367187c](https://github.com/pkcprotocol/pkc-js/commit/367187ca01b07c2c27f6c9f3369b84e22c99b17b))
+    * build(deps): require Node 26.15.1 ([#738](https://github.com/pkcprotocol/pkc-js/issues/738)) ([d9f8bcf](https://github.com/pkcprotocol/pkc-js/commit/d9f8bcf93a171f32cfc50a662df7f623ab975b44))
+
 ## <small>0.27.1 (2026-12-19)</small>
 
 * fix(defaults): remove third-party HTTP routers from the default list ([812d834](https://github.com/bitsocialnet/bitsocial-cli/commit/812d834)), closes [pkcprotocol/pkc-js#729](https://github.com/pkcprotocol/pkc-js/issues/729)
