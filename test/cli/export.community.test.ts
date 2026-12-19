@@ -175,7 +175,9 @@ describe("bitsocial community export", () => {
         expect(result.error).toBeUndefined();
         expect(serverAuthorizationHeaders).toEqual(["Bearer my-auth-key"]);
         expect(serverRequestPaths).toEqual([`/exports/${EXPORT_ID}`]);
-        expect(stdout + result.stderr).not.toContain("my-auth-key");
+        expect(stdout.trim()).toBe(destPath);
+        // The line the command prints, not all of stderr: with DEBUG set, as in CI, oclif logs the whole command line
+        expect(result.stderr).toContain(`Downloading snapshot from ${defaultDownloadUrl}\n`);
         expect((await fs.readFile(destPath)).equals(snapshotContent)).toBe(true);
     });
 
