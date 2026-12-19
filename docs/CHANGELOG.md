@@ -1,5 +1,9 @@
 # Changelog
 
+## <small>0.27.1 (2026-12-19)</small>
+
+* fix(defaults): remove third-party HTTP routers from the default list ([812d834](https://github.com/bitsocialnet/bitsocial-cli/commit/812d834)), closes [pkcprotocol/pkc-js#729](https://github.com/pkcprotocol/pkc-js/issues/729)
+
 ## 0.27.0 (2026-12-19)
 
 * fix(daemon)!: keep RPC auth keys out of output (#330) ([634d191](https://github.com/bitsocialnet/bitsocial-cli/commit/634d191)), closes [#330](https://github.com/bitsocialnet/bitsocial-cli/issues/330)
