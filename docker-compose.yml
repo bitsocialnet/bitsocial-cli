@@ -4,11 +4,11 @@
 #   cp docker-compose.example.yml docker-compose.yml
 #   docker compose up -d
 #
-# View logs (includes RPC auth key URL):
+# View logs (the auth key stays in the data volume):
 #   docker compose logs -f
 #
 # Access web UI:
-#   Open the URL printed in logs, e.g.:
+#   Open a local URL, or read /data/bitsocial/auth-key to construct a remote URL:
 #   http://localhost:9138/seedit                (local connections only)
 #   http://<your-ip>:9138/<auth-key>/seedit     (remote connections)
 

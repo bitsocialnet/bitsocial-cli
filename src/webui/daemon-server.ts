@@ -187,7 +187,7 @@ export async function startDaemonServer(
             );
             if (!isLocal) res.status(403).send("This endpoint does not exist for remote connections");
             else if (!_isLoopbackHostHeader(req.headers.host) && !isReachableOnLocalhost(rpcUrl.hostname)) {
-                res.status(403).send("Open this web UI through the URL with the auth key, which the daemon prints when it starts");
+                res.status(403).send("Open this web UI with the auth key from the daemon data directory's auth-key file");
             } else if (!_isLoopbackHostHeader(req.headers.host)) {
                 // This page connects to RPC without the auth key, and pkc-js only allows that from a
                 // loopback Origin. Opened as http://<LAN IP or hostname>:port/<webui>, it could not connect.
@@ -210,9 +210,7 @@ export async function startDaemonServer(
                 "with socket.localAddress",
                 req.socket.localAddress,
                 "and socket.remoteAddress",
-                req.socket.remoteAddress,
-                "with req.url",
-                req.url
+                req.socket.remoteAddress
             );
 
             if (isLocal && isReachableOnLocalhost(rpcUrl.hostname)) {

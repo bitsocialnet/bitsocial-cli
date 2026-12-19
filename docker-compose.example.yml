@@ -4,11 +4,11 @@
 #   cp docker-compose.example.yml docker-compose.yml
 #   docker compose up -d
 #
-# View logs (includes RPC auth key URL):
+# View logs (the auth key stays in the data volume):
 #   docker compose logs -f
 #
 # Access web UI:
-#   Open the URL printed in logs, e.g.:
+#   Open a local URL, or read /data/bitsocial/auth-key to construct a remote URL:
 #   http://localhost:9138/seedit                (local connections only)
 #   http://<your-ip>:9138/<auth-key>/seedit     (remote connections)
 
@@ -36,7 +36,7 @@ services:
 
       # Set a fixed RPC auth key instead of a random one.
       # Useful for bookmarking the web UI URL or scripting RPC access.
-      # If left unset, a random key is generated (visible in `docker compose logs`).
+      # If left unset, a random key is generated and stored in /data/bitsocial/auth-key.
       # - PKC_RPC_AUTH_KEY=your-custom-auth-key-here
 
       # Override Kubo IPFS bind addresses / ports:

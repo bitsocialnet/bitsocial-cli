@@ -630,7 +630,7 @@ export default class Daemon extends Command {
 
                 startedOwnRpc = true;
                 console.log(`pkc rpc: listening on ${pkcRpcUrl} (local connections only)`);
-                console.log(`pkc rpc: listening on ${pkcRpcUrl}${daemonServer.rpcAuthKey} (secret auth key for remote connections)`);
+                console.log(`pkc rpc: remote connections require the auth key in ${path.join(mergedPkcOptions.dataPath!, "auth-key")}`);
 
                 console.log(`Bitsocial data path: ${path.resolve(mergedPkcOptions.dataPath!)}`);
                 console.log(`Communities in data path: `, daemonServer.listedSub);
@@ -644,7 +644,8 @@ export default class Daemon extends Command {
                 const rpcPort = pkcRpcUrl.port;
                 for (const webui of daemonServer.webuis) {
                     const label = webuiLabel(webui.name);
-                    for (const host of hosts) console.log(`WebUI (${label}): http://${host}:${rpcPort}${webui.endpointRemote}`);
+                    for (const host of hosts)
+                        console.log(`WebUI (${label}): http://${host}:${rpcPort}/${webui.name} (remote access requires the auth key)`);
                 }
             };
 

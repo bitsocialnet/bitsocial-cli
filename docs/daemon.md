@@ -49,11 +49,11 @@ Kubo IPFS API listening on: http://127.0.0.1:50019/api/v0
 Kubo IPFS Gateway listening on: http://127.0.0.1:6473/
 Loaded challenge packages: @bitsocial/mintpass-challenge@1.3.0
 pkc rpc: listening on ws://localhost:9138/ (local connections only)
-pkc rpc: listening on ws://localhost:9138/<authKey> (secret auth key for remote connections)
+pkc rpc: remote connections require the auth key in /home/me/.local/share/bitsocial/auth-key
 Bitsocial data path: /home/me/.local/share/bitsocial
 Communities in data path:  [ 'mycommunity.bso' ]
 Only this machine can connect. To accept connections from other machines, restart with --pkcRpcUrl ws://0.0.0.0:9138
-WebUI (seedit - Similar to old reddit UI): http://localhost:9138/<authKey>/seedit
+WebUI (seedit - Similar to old reddit UI): http://localhost:9138/seedit (remote access requires the auth key)
 ```
 
 Communities that were started when the daemon last stopped are started again. pkc-js keeps that list in `<dataPath>/rpc-server/`.
@@ -74,7 +74,7 @@ One HTTP server on the port of `--pkcRpcUrl` serves everything: the pkc-js WebSo
 - **`ws://<host>:9138`** (no key) works for local connections only.
 - **`ws://<host>:9138/<authKey>`** works from every machine that can connect. Pass it as `--pkcRpcUrl` to run CLI commands against a remote daemon.
 
-The auth key is stored in `<dataPath>/auth-key`. It is generated on the first start (40 characters) and reused after that. Set `PKC_RPC_AUTH_KEY` to choose it; the daemon writes that value to the file. To rotate a generated key, delete the file and restart the daemon. On every start the daemon makes the file readable by its owner only (`0600`), except on Windows. If it cannot, for example because another user owns the file, it prints an error and starts with the file as it is; fix the file's owner or mode then.
+The auth key is stored in `<dataPath>/auth-key`. It is generated on the first start (40 characters) and reused after that. Set `PKC_RPC_AUTH_KEY` to choose it; the daemon writes that value to the file. To rotate a generated key, delete the file and restart the daemon. On every start the daemon makes the file readable by its owner only (`0600`), except on Windows. If it cannot, for example because another user owns the file, it prints an error and starts with the file as it is; fix the file's owner or mode then. The daemon never prints the key or a URL that contains it: retrieve it from this owner-only file when intentionally constructing a remote RPC or web UI URL.
 
 Each web UI is served twice:
 

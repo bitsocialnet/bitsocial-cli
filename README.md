@@ -32,7 +32,7 @@ Bitsocial is p2p and decentralized social media protocol built completely with I
 
 ## Install
 
-Requires Node.js 22.23.5 or a later 22.x, 24.22.3 or a later 24.x, or 26.13.1 or later. We recommend using [nvm](https://github.com/nvm-sh/nvm) to install and manage Node.js versions. On any other Node.js that can still load the CLI, every `bitsocial` command prints the required and the running version and exits with code 1, instead of failing later with an unrelated error. `bitsocial update` is the exception: it prints the warning and runs, so an install updated onto the wrong Node.js can go back with `bitsocial update install <version>`.
+Requires Node.js 22.23.5 or a later 22.x, 24.22.3 or a later 24.x, or 26.15.1 or later. We recommend using [nvm](https://github.com/nvm-sh/nvm) to install and manage Node.js versions. On any other Node.js that can still load the CLI, every `bitsocial` command prints the required and the running version and exits with code 1, instead of failing later with an unrelated error. `bitsocial update` is the exception: it prints the warning and runs, so an install updated onto the wrong Node.js can...
 
 ```sh-session
 npm install -g @bitsocial/bitsocial-cli
@@ -98,7 +98,7 @@ cp docker-compose.example.yml docker-compose.yml
 docker compose up -d
 ```
 
-View the startup logs to find your auth key URL:
+View the startup logs, then retrieve the auth key from the data volume when you need remote access:
 
 ```sh-session
 docker compose logs -f
@@ -107,12 +107,12 @@ docker compose logs -f
 The output will include lines like:
 
 ```
-pkc rpc: listening on ws://localhost:9138/<auth-key> (secret auth key for remote connections)
-WebUI (5chan - Imageboard-style UI): http://<your-ip>:9138/<auth-key>/5chan
-WebUI (seedit - Similar to old reddit UI): http://<your-ip>:9138/<auth-key>/seedit
+pkc rpc: remote connections require the auth key in /data/bitsocial/auth-key
+WebUI (5chan - Imageboard-style UI): http://localhost:9138/5chan (remote access requires the auth key)
+WebUI (seedit - Similar to old reddit UI): http://localhost:9138/seedit (remote access requires the auth key)
 ```
 
-Open the 5chan or Seedit WebUI URL in your browser to start using Bitsocial.
+Open the localhost WebUI URL in your browser to start using Bitsocial. For remote access, read `/data/bitsocial/auth-key` inside the container and construct `http://<your-ip>:9138/<auth-key>/5chan` or `/seedit` without putting the key in logs or shell history.
 
 #### Viewing logs
 
@@ -236,18 +236,18 @@ $ bitsocial daemon
 Kubo IPFS API listening on: http://127.0.0.1:50019/api/v0
 Kubo IPFS Gateway listening on: http://127.0.0.1:6473/
 pkc rpc: listening on ws://localhost:9138/ (local connections only)
-pkc rpc: listening on ws://localhost:9138/MHA1tm2QWG19z0bnkRarDNWIajDobl7iN2eM2PmL (secret auth key for remote connections)
+pkc rpc: remote connections require the auth key in /root/.local/share/bitsocial/auth-key
 Bitsocial data path: /root/.local/share/bitsocial
 Communities in data path:  [ 'anime-and-manga.bso' ]
 Only this machine can connect. To accept connections from other machines, restart with --pkcRpcUrl ws://0.0.0.0:9138
-WebUI (5chan - Imageboard-style UI): http://localhost:9138/MHA1tm2QWG19z0bnkRarDNWIajDobl7iN2eM2PmL/5chan
-WebUI (seedit - Similar to old reddit UI): http://localhost:9138/MHA1tm2QWG19z0bnkRarDNWIajDobl7iN2eM2PmL/seedit
+WebUI (5chan - Imageboard-style UI): http://localhost:9138/5chan (remote access requires the auth key)
+WebUI (seedit - Similar to old reddit UI): http://localhost:9138/seedit (remote access requires the auth key)
 
 ```
 
-Once `bitsocial daemon` is running, open one of the printed WebUI URLs in your normal browser to browse the network and to create and manage your communities, through either seedit or 5chan. Developers can open bitbones to see the protocol data behind every view. You don't need the separate 5chan or Seedit desktop apps: the daemon runs the full P2P node and serves the web UIs itself. All the interfaces are interoperable. If you're a power user and prefer CLI, then you can take a look at the commands below.
+Once `bitsocial daemon` is running, open one of the printed local WebUI URLs in your normal browser to browse the network and to create and manage your communities, through either seedit or 5chan. Developers can open bitbones to see the protocol data behind every view. You don't need the separate 5chan or Seedit desktop apps: the daemon runs the full P2P node and serves the web UIs itself. All the interfaces are interoperable. If you're a power user and prefer CLI, then you can take a look at the commands below.
 
-The daemon only accepts connections from the machine it runs on. To open the web UIs or use the RPC from another machine, start it with `bitsocial daemon --pkcRpcUrl ws://0.0.0.0:9138` and use the printed URLs that contain the auth key. The Docker image already does this, but the address it prints is the container's own: from another machine, replace it with the Docker host's address and keep the port and auth key.
+The daemon only accepts connections from the machine it runs on. To open the web UIs or use the RPC from another machine, start it with `bitsocial daemon --pkcRpcUrl ws://0.0.0.0:9138`, retrieve the owner-only `auth-key` file in the data directory, and add it as the first URL path segment. The Docker image already does this, but remote users must use the Docker host's address with that key.
 
 If you need to view detailed protocol or IPFS logs for debugging, you can use `bitsocial logs`. For example, `bitsocial logs --tail 50` shows the last 50 entries, or `bitsocial logs --since 1h` shows logs from the past hour.
 
