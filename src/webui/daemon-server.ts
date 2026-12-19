@@ -39,10 +39,10 @@ export async function _generateModifiedIndexHtmlWithRpcSettings(webuiPath: strin
         .toString()
         .replace(rootHashRedirectScriptPattern, "");
     // Everything before the web UI's name is the auth key, which may contain that name itself
-    const defaultRpcOptionString = `[window.location.origin.replace("https://", "wss://").replace("http://", "ws://") + window.location.pathname.slice(0, window.location.pathname.lastIndexOf('/' + '${webuiName}'))]`;
+    const defaultRpcOptionString = `[window.location.origin.replace("https://", "wss://").replace("http://", "ws://") + window.location.pathname.slice(0, window.location.pathname.toLowerCase().lastIndexOf('/' + '${webuiName.toLowerCase()}'))]`;
     // Ipfs media only locally because ipfs gateway doesn't allow remote connections
     const defaultIpfsMedia = `if (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1" || window.location.hostname === "0.0.0.0")window.defaultMediaIpfsGatewayUrl = 'http://' + window.location.hostname + ':' + ${ipfsGatewayPort}`;
-    const defaultOptionsString = `<script>window.defaultPkcOptions = {pkcRpcClientsOptions: ${defaultRpcOptionString}};${defaultIpfsMedia};console.log(window.defaultPkcOptions, window.defaultMediaIpfsGatewayUrl)</script>`;
+    const defaultOptionsString = `<script>window.defaultPkcOptions = {pkcRpcClientsOptions: ${defaultRpcOptionString}};${defaultIpfsMedia};</script>`;
 
     const modifiedIndexHtmlContent = "<!DOCTYPE html>" + defaultOptionsString + indexHtmlString.replace(doctypePattern, "");
 
@@ -82,10 +82,10 @@ export function authKeyRoute(authKey: string, suffix: string, { prefix = false }
 // The key is the path of the RPC URL, and a URL changes some characters: "a b" is sent as "/a%20b". pkc-js refuses such
 // a key with requireAuthKey as well, but cannot say where it came from. The CLI drops a "/" at the end of the URL.
 function _assertAuthKeyWorksInRpcUrl(authKey: string, source: string) {
-    if (new URL(`ws://localhost/${authKey}`).pathname === `/${authKey}` && !authKey.endsWith("/")) return;
+    if (authKey && new URL(`ws://localhost/${authKey}`).pathname === `/${authKey}` && !authKey.endsWith("/")) return;
     throw new Error(
         `The auth key in ${source} cannot be used with --requireAuthKey: clients could not connect, because a URL does not keep it as it is. ` +
-            "Use only letters, digits, - and _"
+            "Use one or more letters, digits, - and _"
     );
 }
 

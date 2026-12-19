@@ -337,7 +337,6 @@ export function reloadUrlFromPkcRpcUrl(kind: PackageKind, pkcRpcUrl: string): st
     } catch {
         return undefined;
     }
-    if (!url.port) return undefined;
     // URL.hostname keeps the brackets around an IPv6 literal — strip them so the host can be
     // compared and re-bracketed exactly once
     const hostname = url.hostname.replace(/^\[|\]$/g, "");
@@ -346,7 +345,7 @@ export function reloadUrlFromPkcRpcUrl(kind: PackageKind, pkcRpcUrl: string): st
     // reload route under that same prefix; the bare /api/... route only answers local connections
     const authPath = url.pathname.replace(/\/+$/, "");
     const scheme = url.protocol === "wss:" ? "https" : "http";
-    return `${scheme}://${host.includes(":") ? `[${host}]` : host}:${url.port}${authPath}/api/${kind.subdir}/reload`;
+    return `${scheme}://${host.includes(":") ? `[${host}]` : host}${url.port ? `:${url.port}` : ""}${authPath}/api/${kind.subdir}/reload`;
 }
 
 /** How long install/remove wait for a daemon to finish reloading before giving up. */

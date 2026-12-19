@@ -16,6 +16,8 @@ export abstract class BaseCommand extends Command {
         pkcRpcUrl: Flags.url({
             summary: "URL to PKC RPC",
             required: true,
+            // Other users of the machine can read a command's arguments, and this URL can hold the auth key
+            env: "PKC_RPC_URL",
             default: defaults.PKC_RPC_URL
         })
     };

@@ -37,7 +37,12 @@ describe("challengeReloadUrlFromPkcRpcUrl", () => {
 
     it("returns undefined for unusable urls", () => {
         expect(challengeReloadUrlFromPkcRpcUrl("not a url")).toBeUndefined();
-        expect(challengeReloadUrlFromPkcRpcUrl("ws://localhost")).toBeUndefined(); // no port
+    });
+
+    // A daemon behind a TLS proxy is reached at wss://host/<authKey>: no port is the scheme's default one
+    it("accepts a url without a port", () => {
+        expect(challengeReloadUrlFromPkcRpcUrl("wss://example.com/secretkey")).toBe("https://example.com/secretkey/api/challenges/reload");
+        expect(challengeReloadUrlFromPkcRpcUrl("ws://localhost")).toBe("http://localhost/api/challenges/reload");
     });
 });
 

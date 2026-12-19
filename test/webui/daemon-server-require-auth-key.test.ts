@@ -105,9 +105,14 @@ describe("requireAuthKey with a hand-set key", () => {
         daemonServer = undefined;
     });
 
-    it.each(["seedit", "seedit-local-key", "seedit/my-secret"])("serves the web UI and the reload endpoint with the key %s", async (key) => {
+    it.each([
+        ["seedit", "seedit"],
+        ["seedit-local-key", "seedit"],
+        ["seedit/my-secret", "seedit"],
+        ["My-Key", "SEEDIT"] // the routes ignore case
+    ])("serves the web UI and the reload endpoint with the key %s at /<key>/%s/", async (key, name) => {
         await start(key);
-        const pathname = `/${key}/seedit/`;
+        const pathname = `/${key}/${name}/`;
         const page = await fetch(`http://localhost:${port}${pathname}`);
         expect(page.status).toBe(200);
         // The page has to connect with the whole key, also when the key itself contains the web UI's name
@@ -115,7 +120,9 @@ describe("requireAuthKey with a hand-set key", () => {
         const window: { location: object; defaultPkcOptions?: { pkcRpcClientsOptions: string[] } } = {
             location: { origin: `http://localhost:${port}`, hostname: "localhost", pathname }
         };
-        vm.runInNewContext(script, { window, console: { log: () => {} } });
+        const logged: unknown[] = [];
+        vm.runInNewContext(script, { window, console: { log: (...args: unknown[]) => logged.push(...args) } });
+        expect(JSON.stringify(logged)).not.toContain(key); // a browser console ends up in bug reports
         expect(window.defaultPkcOptions!.pkcRpcClientsOptions).toEqual([`ws://localhost:${port}/${key}`]);
 
         expect((await fetch(`http://localhost:${port}/${key}/api/challenges/reload`, { method: "POST" })).status).toBe(200);
@@ -133,6 +140,14 @@ describe("requireAuthKey with a hand-set key", () => {
         expect(error.message).toContain("PKC_RPC_AUTH_KEY");
         expect(error.message).not.toContain(key);
         expect(await fs.readFile(file, "utf-8")).toBe("saved-key");
+        expect(pkcWsServerFake).not.toHaveBeenCalled();
+    });
+
+    it("names the auth-key file when it is empty", async () => {
+        const dataPath = randomDirectory();
+        const file = path.join(dataPath, "auth-key");
+        await fs.writeFile(file, "");
+        await expect(start("", dataPath)).rejects.toThrow(file);
         expect(pkcWsServerFake).not.toHaveBeenCalled();
     });
 });

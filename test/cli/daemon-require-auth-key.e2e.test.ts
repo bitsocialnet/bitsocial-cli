@@ -7,9 +7,9 @@ import dns from "node:dns";
 import { type ManagedChildProcess, startPkcDaemonWithDynamicPorts, stopPkcDaemon } from "../helpers/daemon-helpers.js";
 dns.setDefaultResultOrder("ipv4first");
 
-const runBitsocial = (args: string[], timeoutMs = 30_000): Promise<{ output: string; exitCode: number | null }> =>
+const runBitsocial = (args: string[], env: Record<string, string> = {}, timeoutMs = 30_000): Promise<{ output: string; exitCode: number | null }> =>
     new Promise((resolve, reject) => {
-        const proc = spawn("node", ["./bin/run", ...args], { stdio: ["ignore", "pipe", "pipe"] });
+        const proc = spawn("node", ["./bin/run", ...args], { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, ...env } });
         let output = "";
         proc.stdout.on("data", (data: Buffer) => (output += data.toString()));
         proc.stderr.on("data", (data: Buffer) => (output += data.toString()));
@@ -59,6 +59,14 @@ describe("bitsocial daemon --requireAuthKey (issue #307)", () => {
     it("accepts a CLI command whose URL has the key", async () => {
         const { output, exitCode } = await runBitsocial(["community", "list", "--pkcRpcUrl", keyedUrl]);
         expect(exitCode, output).toBe(0);
+    });
+
+    // Other users of the machine can read a process's arguments, but not its environment
+    it("accepts the URL with the key from PKC_RPC_URL, and --pkcRpcUrl wins over it", async () => {
+        const fromEnv = await runBitsocial(["community", "list"], { PKC_RPC_URL: keyedUrl });
+        expect(fromEnv.exitCode, fromEnv.output).toBe(0);
+        const fromFlag = await runBitsocial(["community", "list", "--pkcRpcUrl", keylessUrl], { PKC_RPC_URL: keyedUrl });
+        expect(fromFlag.exitCode).not.toBe(0);
     });
 
     it("says where the key is at start, without printing it", () => {

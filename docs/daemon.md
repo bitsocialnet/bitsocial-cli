@@ -95,7 +95,7 @@ Like kubo's RPC API, the daemon trusts its own machine by default: a local conne
 
 With the flag on:
 
-- CLI commands need the key in the URL: `bitsocial community list --pkcRpcUrl "ws://localhost:9138/$(cat <dataPath>/auth-key)"`. The same goes for `challenge install` and `page-sort install`, which ask the daemon to reload its packages.
+- CLI commands need the key in the URL: `export PKC_RPC_URL="ws://localhost:9138/$(cat <dataPath>/auth-key)"`, then `bitsocial community list` as usual. The same goes for `challenge install` and `page-sort install`, which ask the daemon to reload its packages. `--pkcRpcUrl` takes the same URL, but other users of the machine can read the arguments of a running command, and the key with them.
 - The web UIs open at `/<authKey>/<name>` only. `/<name>` answers 403.
 - Clients that connect to `ws://localhost:9138` without a key stop working. That includes `bitsocial-seeder` and the seedit and 5chan desktop apps when they use this daemon.
 - The daemon does not start with a key that a URL changes, such as one with a space. Letters, digits, `-` and `_` are safe, and a generated key always works.
@@ -122,6 +122,8 @@ Reachability adds TCP 80, TCP 443, UDP 443 and a loopback WebSocket port; see [r
 | `IPFS_PATH` | kubo repo directory, instead of `<dataPath>/.bitsocial-cli.ipfs` |
 | `DEBUG` | Log namespaces, see [logs.md](logs.md#choosing-what-is-logged) |
 | `XDG_DATA_HOME`, `XDG_STATE_HOME` | On Linux, move the default data and log dirs, see [data-paths.md](data-paths.md) |
+
+`PKC_RPC_URL` is read by the commands that talk to a daemon, not by the daemon: it is the default of their `--pkcRpcUrl`.
 
 Prefer flags where both exist. New daemon settings are added as flags, not environment variables.
 

@@ -4,5 +4,6 @@
  */
 export function printableRpcUrl(rpcUrl: string | URL): string {
     const url = new URL(rpcUrl);
-    return url.pathname.length > 1 || url.search ? `${url.protocol}//${url.host}/<auth-key>` : url.toString();
+    // Leaves out a username and password too, which a proxy in front of the daemon may ask for
+    return `${url.protocol}//${url.host}/${url.pathname.length > 1 || url.search ? "<auth-key>" : ""}`;
 }
