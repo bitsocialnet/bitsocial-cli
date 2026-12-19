@@ -54,11 +54,10 @@ describe("unsupportedNodeMessage", () => {
         expect(unsupportedNodeMessage("not-a-version", ">=22.19.0")).toBeUndefined();
     });
 
-    // pkc-js 0.0.194 keeps the Node 22/24 floors; this CLI deliberately raises its Node 26 floor to 26.15.1.
-    it("keeps pkc-js's Node 22/24 floors and raises the Node 26 floor", () => {
+    it("declares the same Node range as pkc-js", () => {
         const lock = JSON.parse(fs.readFileSync("package-lock.json", "utf-8"));
-        expect(lock.packages["node_modules/@pkcprotocol/pkc-js"].engines.node).toBe("^22.23.5 || ^24.22.3 || >=26.13.1");
         expect(packageJson.engines.node).toBe("^22.23.5 || ^24.22.3 || >=26.15.1");
+        expect(lock.packages["node_modules/@pkcprotocol/pkc-js"].engines.node).toBe(packageJson.engines.node);
     });
 
     it.each(["22.23.4", "22.12.0", "23.11.0", "24.0.0", "24.22.2", "25.9.0", "26.13.0", "26.15.0"])("refuses Node %s under the declared range", async (running) => {
