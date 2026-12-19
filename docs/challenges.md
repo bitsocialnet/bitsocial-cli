@@ -56,8 +56,8 @@ Each directory is a fully installed package (its own `node_modules`). `list` rea
 
 - **At start:** `bitsocial daemon` loads every package under `<dataPath>/challenges/` into `PKC.challenges` before starting the RPC server, and logs `Loaded challenge packages: name@version, ...`. A package that fails to import is logged and skipped. It does not stop the daemon.
 - **Hot reload:** after `install` or `remove`, the CLI POSTs to the daemon's reload endpoint, which re-reads the directory and notifies settings subscribers. The daemon answers with the packages it loaded. `install` prints `reloaded <name>@<version> in the daemon at <url>` only when that list has the version it installed, and warns otherwise (the package failed to import in the daemon, or the daemon uses another data path). `remove` warns when the daemon still lists the package or failed to reload. Running communities pick up the change on their next cycle, and nothing is restarted.
-  - `POST http://<host>:<port>/api/challenges/reload` is local only (403 for remote connections).
-  - `POST http://<host>:<port>/<authKey>/api/challenges/reload` works remotely. The CLI uses this one when `--pkcRpcUrl` includes the auth key path (`ws://host:9138/<authKey>`).
+  - `POST http://<host>:<port>/api/challenges/reload` is local only (403 for remote connections). It also answers 403 to local ones when the daemon runs with [`--requireAuthKey`](daemon.md#requiring-the-auth-key-from-every-connection).
+  - `POST http://<host>:<port>/<authKey>/api/challenges/reload` works remotely, and locally with `--requireAuthKey`. The CLI uses this one when `--pkcRpcUrl` includes the auth key path (`ws://host:9138/<authKey>`).
   - The reload URL is derived from `--pkcRpcUrl`, and a wildcard host (`0.0.0.0`, `::`) is dialed as `127.0.0.1`.
 - **No daemon running:** the reload is best-effort. Install and remove still succeed, and the daemon picks the change up at its next start. The CLI waits up to 30s for a daemon that accepts the connection but does not answer.
 
@@ -128,6 +128,7 @@ Until then every `bitsocial community edit` of that community is refused too, ev
 - **After upgrading to pkc-js 0.0.171 or later, a challenge package rejects valid settings, fails every publication or ignores its options:** it was written for an older pkc-js and reads `challengeSettings` from its hook arguments, which are no longer passed. Install a version of the package that supports 0.0.171 (see [Writing a challenge package](#writing-a-challenge-package)).
 - **A publication fails with `ERR_COMMUNITY_EDITED_DURING_CHALLENGE_EXCHANGE` or `ERR_COMMUNITY_STOPPED_DURING_CHALLENGE_EXCHANGE`:** since pkc-js 0.0.173, every accepted edit of a community (`bitsocial community edit`, whatever it changes) and every stop ends the challenge exchanges that have no verdict yet, instead of leaving their authors waiting for a timeout. The author publishes again, once the community is running if it was stopped.
 - **`install` printed no `reloaded ...` line and no warning:** no daemon answered at `--pkcRpcUrl`. Pass the URL the daemon actually listens on, including the auth key path for a remote daemon, or restart the daemon.
+- **`install` warns that the daemon `requires the auth key`:** it runs with [`--requireAuthKey`](daemon.md#requiring-the-auth-key-from-every-connection). Add the key to `--pkcRpcUrl`, or restart the daemon.
 - **`install` warns that the daemon reloaded its challenges without `<name>@<version>`:** the daemon answered but does not serve the version just installed. Either it failed to import it (look for `Failed to load challenge` in `bitsocial logs`), or it reads another data path than `--pkcOptions.dataPath`.
 
 ## Writing a challenge package

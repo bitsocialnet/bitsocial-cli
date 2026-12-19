@@ -90,7 +90,7 @@ Each web UI is served twice:
 
 Like kubo's RPC API, the daemon trusts its own machine by default: a local connection gets full control without the key, including exports with a community's private key unless `--no-allowPrivateKeyExport` is set. `--requireAuthKey` asks every connection for the key, like kubo's `API.Authorizations`. Turn it on when:
 
-- **A reverse proxy or tunnel on the same machine forwards to the daemon.** Its connections are local, so remote clients would not need the key. The daemon only notices a proxy that adds `X-Forwarded-For`, which SSH tunnels and TCP forwarders cannot do.
+- **A reverse proxy or tunnel on the same machine forwards to the daemon.** Its connections are local, so remote clients would not need the key. A proxy that adds `X-Forwarded-For` does not change that: pkc-js then asks an RPC connection for the key, but the web UI pages and the reload endpoints do not look at the header, and SSH tunnels and TCP forwarders cannot add it.
 - **The machine runs containers with host networking, or has OS users, that you do not trust.** This flag does not cover kubo's API on port 50019, which asks for no key and stays open to them.
 
 With the flag on:
