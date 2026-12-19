@@ -38,7 +38,8 @@ export async function _generateModifiedIndexHtmlWithRpcSettings(webuiPath: strin
     const indexHtmlString = (await fs.readFile(path.join(webuiPath, "index_backup_no_rpc.html")))
         .toString()
         .replace(rootHashRedirectScriptPattern, "");
-    const defaultRpcOptionString = `[window.location.origin.replace("https://", "wss://").replace("http://", "ws://") + window.location.pathname.split('/' + '${webuiName}')[0]]`;
+    // Everything before the web UI's name is the auth key, which may contain that name itself
+    const defaultRpcOptionString = `[window.location.origin.replace("https://", "wss://").replace("http://", "ws://") + window.location.pathname.slice(0, window.location.pathname.lastIndexOf('/' + '${webuiName}'))]`;
     // Ipfs media only locally because ipfs gateway doesn't allow remote connections
     const defaultIpfsMedia = `if (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1" || window.location.hostname === "0.0.0.0")window.defaultMediaIpfsGatewayUrl = 'http://' + window.location.hostname + ':' + ${ipfsGatewayPort}`;
     const defaultOptionsString = `<script>window.defaultPkcOptions = {pkcRpcClientsOptions: ${defaultRpcOptionString}};${defaultIpfsMedia};console.log(window.defaultPkcOptions, window.defaultMediaIpfsGatewayUrl)</script>`;
@@ -78,7 +79,17 @@ export function authKeyRoute(authKey: string, suffix: string, { prefix = false }
     return new RegExp(prefix ? `${route}(?=/|$)` : `${route}/?$`, "i");
 }
 
-async function _generateRpcAuthKeyIfNotExisting(pkcDataPath: string) {
+// The key is the path of the RPC URL, and a URL changes some characters: "a b" is sent as "/a%20b". pkc-js refuses such
+// a key with requireAuthKey as well, but cannot say where it came from. The CLI drops a "/" at the end of the URL.
+function _assertAuthKeyWorksInRpcUrl(authKey: string, source: string) {
+    if (new URL(`ws://localhost/${authKey}`).pathname === `/${authKey}` && !authKey.endsWith("/")) return;
+    throw new Error(
+        `The auth key in ${source} cannot be used with --requireAuthKey: clients could not connect, because a URL does not keep it as it is. ` +
+            "Use only letters, digits, - and _"
+    );
+}
+
+async function _generateRpcAuthKeyIfNotExisting(pkcDataPath: string, requireAuthKey: boolean) {
     const pkcRpcAuthKeyPath = path.join(pkcDataPath, "auth-key");
     // Whoever reads this file controls the daemon from any machine that reaches its port, so keep other users out.
     // `mode` only applies to a file that writeFile creates, so an existing one is tightened first.
@@ -90,6 +101,8 @@ async function _generateRpcAuthKeyIfNotExisting(pkcDataPath: string) {
     let pkcRpcAuthKey: string;
     if (envAuthKey) {
         pkcRpcAuthKey = envAuthKey;
+        // Before it replaces the saved key, which may be a working one
+        if (requireAuthKey) _assertAuthKeyWorksInRpcUrl(pkcRpcAuthKey, "PKC_RPC_AUTH_KEY");
         await fs.writeFile(pkcRpcAuthKeyPath, pkcRpcAuthKey, { mode });
     } else {
         try {
@@ -98,13 +111,10 @@ async function _generateRpcAuthKeyIfNotExisting(pkcDataPath: string) {
             pkcRpcAuthKey = randomBytes(32).toString("base64").replace(/[/+=]/g, "").substring(0, 40);
             await fs.writeFile(pkcRpcAuthKeyPath, pkcRpcAuthKey, { flag: "wx", mode });
         }
+        if (requireAuthKey) _assertAuthKeyWorksInRpcUrl(pkcRpcAuthKey, pkcRpcAuthKeyPath);
     }
     return pkcRpcAuthKey;
 }
-
-// The key is the path of the RPC URL, and a URL changes some characters: "a b" is sent as "/a%20b". pkc-js refuses such
-// a key with requireAuthKey as well, but cannot tell where it came from
-const isUsableInRpcUrl = (authKey: string) => new URL(`ws://localhost/${authKey}`).pathname === `/${authKey}`;
 
 // The daemon server will host both RPC and webui on the same port
 export async function startDaemonServer(
@@ -137,15 +147,13 @@ export async function startDaemonServer(
     const httpServer = http.createServer(webuiExpressApp);
     const listener = await listenOnRpcHostname({ httpServer, hostname: rpcUrl.hostname, port: Number(rpcUrl.port) });
     log("HTTP server is running on", rpcUrl.host);
-    const rpcAuthKey = await _generateRpcAuthKeyIfNotExisting(pkcOptions.dataPath!);
     const requireAuthKey = rpcServerOptions?.requireAuthKey;
-    if (requireAuthKey && !isUsableInRpcUrl(rpcAuthKey)) {
+    let rpcAuthKey: string;
+    try {
+        rpcAuthKey = await _generateRpcAuthKeyIfNotExisting(pkcOptions.dataPath!, requireAuthKey ?? false);
+    } catch (error) {
         listener.close();
-        const source = process.env["PKC_RPC_AUTH_KEY"] ? "PKC_RPC_AUTH_KEY" : path.join(pkcOptions.dataPath!, "auth-key");
-        throw new Error(
-            `The auth key in ${source} cannot be used with --requireAuthKey: no client could connect, because a URL changes it. ` +
-                "Use only letters, digits, - and _"
-        );
+        throw error;
     }
     const PKCRpc = await import("@pkcprotocol/pkc-js/rpc");
 
@@ -188,14 +196,9 @@ export async function startDaemonServer(
         );
 
         const endpointLocal = `/${webuiName}`;
-        // The page connects to RPC without the key, which pkc-js refuses with requireAuthKey. It must not be given the
-        // key either: whoever can open it would get it
-        if (requireAuthKey)
-            webuiExpressApp.use(endpointLocal, (_req, res) => {
-                res.status(403).send("Open this web UI with the auth key from the daemon data directory's auth-key file");
-            });
-        webuiExpressApp.use(endpointLocal, express.static(webuiDirPath, { index: false }));
+        if (!requireAuthKey) webuiExpressApp.use(endpointLocal, express.static(webuiDirPath, { index: false }));
         webuiExpressApp.get(endpointLocal, (req, res, next) => {
+            if (requireAuthKey) return next(); // refused below
             const isLocal = req.socket.localAddress && req.socket.localAddress === req.socket.remoteAddress;
             log(
                 "Received local connection request for webui",
@@ -287,6 +290,14 @@ export async function startDaemonServer(
 
     registerPackageReloadEndpoints(CHALLENGE_PACKAGE_KIND, loadChallengesIntoPKC, "challenges");
     registerPackageReloadEndpoints(PAGE_SORT_PACKAGE_KIND, loadPageSortsIntoPKC, "pageSorts");
+
+    // A keyless page connects to RPC without the key, which pkc-js refuses with requireAuthKey, and giving it the key would
+    // give it to whoever can open the page. Registered last, so a key that starts with a web UI's name keeps its routes
+    if (requireAuthKey)
+        for (const { endpointLocal } of webuis)
+            webuiExpressApp.use(endpointLocal, (_req, res) => {
+                res.status(403).send("Open this web UI with the auth key from the daemon data directory's auth-key file");
+            });
 
     let daemonServerDestroyed = false;
 

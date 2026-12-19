@@ -1,4 +1,5 @@
 import { PKCLogger } from "../../../util.js";
+import { printableRpcUrl } from "../../../common-utils/rpc-url.js";
 import { BaseCommand } from "../../base-command.js";
 import { Args } from "@oclif/core";
 
@@ -38,7 +39,7 @@ export default class Stop extends BaseCommand {
                 // as if it was stopped. A local instance carries the address the daemon lists it under.
                 if (!pkc.communities.some((entry) => entry.address === community.address))
                     throw new Error(
-                        `Community ${address} is not hosted by the daemon at ${flags.pkcRpcUrl}. Run "bitsocial community list" to see its communities`
+                        `Community ${address} is not hosted by the daemon at ${printableRpcUrl(flags.pkcRpcUrl)}. Run "bitsocial community list" to see its communities`
                     );
                 // `community.started` comes from the daemon's record (it is what `community list`
                 // prints). A fresh RPC instance is never in client state "started" itself, and

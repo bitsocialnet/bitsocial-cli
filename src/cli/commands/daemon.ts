@@ -23,6 +23,7 @@ import {
 } from "../../util.js";
 import { startDaemonServer, webuiHosts, webuiLabel } from "../../webui/daemon-server.js";
 import { isLoopbackHostname } from "../../webui/listen.js";
+import { printableRpcUrl } from "../../common-utils/rpc-url.js";
 import { printBanner } from "../ascii-banner.js";
 import { loadChallengesIntoPKC, formatChallengeNameVersion } from "../../challenge-packages/challenge-utils.js";
 import { loadPageSortsIntoPKC } from "../../page-sort-packages/page-sort-utils.js";
@@ -377,9 +378,9 @@ export default class Daemon extends Command {
             const isRpcPortAlreadyTaken = await tcpPortUsed.check(Number(pkcRpcUrl.port), rpcConnectHostname);
             if (isRpcPortAlreadyTaken) {
                 this.error(
-                    `PKC RPC port is already in use at ${pkcRpcUrl} (another bitsocial daemon is likely running). ` +
-                        `To talk to the running daemon, use other bitsocial commands with --pkcRpcUrl ${pkcRpcUrl} ` +
-                        `(e.g. 'bitsocial community list --pkcRpcUrl ${pkcRpcUrl}'). ` +
+                    `PKC RPC port is already in use at ${printableRpcUrl(pkcRpcUrl)} (another bitsocial daemon is likely running). ` +
+                        `To talk to the running daemon, use other bitsocial commands with --pkcRpcUrl ${printableRpcUrl(pkcRpcUrl)} ` +
+                        `(e.g. 'bitsocial community list --pkcRpcUrl ${printableRpcUrl(pkcRpcUrl)}'). ` +
                         `To run a second daemon, restart with a different port, e.g. --pkcRpcUrl ws://${pkcRpcUrl.hostname}:${Number(pkcRpcUrl.port) + 1}.`
                 );
             }
@@ -618,7 +619,7 @@ export default class Daemon extends Command {
                 const isRpcPortTaken = await tcpPortUsed.check(Number(pkcRpcUrl.port), rpcConnectHostname);
                 if (isRpcPortTaken) {
                     throw new Error(
-                        `PKC RPC port ${pkcRpcUrl.hostname}:${pkcRpcUrl.port} (${pkcRpcUrl}) became occupied before the daemon could bind it.`
+                        `PKC RPC port ${pkcRpcUrl.hostname}:${pkcRpcUrl.port} (${printableRpcUrl(pkcRpcUrl)}) became occupied before the daemon could bind it.`
                     );
                 }
 
@@ -638,7 +639,7 @@ export default class Daemon extends Command {
 
                 startedOwnRpc = true;
                 const whoNeedsTheKey = flags.requireAuthKey ? "every connection requires" : "remote connections require";
-                console.log(`pkc rpc: listening on ${pkcRpcUrl}${flags.requireAuthKey ? "" : " (local connections only)"}`);
+                console.log(`pkc rpc: listening on ${printableRpcUrl(pkcRpcUrl)}${flags.requireAuthKey ? "" : " (local connections only)"}`);
                 console.log(`pkc rpc: ${whoNeedsTheKey} the auth key in ${path.join(mergedPkcOptions.dataPath!, "auth-key")}`);
 
                 console.log(`Bitsocial data path: ${path.resolve(mergedPkcOptions.dataPath!)}`);

@@ -1,6 +1,7 @@
 import { Args, Flags } from "@oclif/core";
 import { BaseCommand } from "../../base-command.js";
 import defaults from "../../../common-utils/defaults.js";
+import { printableRpcUrl } from "../../../common-utils/rpc-url.js";
 import { validateChallengeFileFactory } from "@pkcprotocol/pkc-js/challenges";
 import { PKCLogger } from "../../../util.js";
 import {
@@ -72,6 +73,6 @@ export default class Install extends BaseCommand {
         const reload = await reloadChallengesInDaemon(flags.pkcRpcUrl);
         const reloadWarning = installReloadWarning(CHALLENGE_PACKAGE_KIND, reload, installed, flags.pkcRpcUrl);
         if (reloadWarning) this.warn(reloadWarning);
-        else if (reload.status === "reloaded") this.log(`reloaded ${installed.name}${version} in the daemon at ${flags.pkcRpcUrl}`);
+        else if (reload.status === "reloaded") this.log(`reloaded ${installed.name}${version} in the daemon at ${printableRpcUrl(flags.pkcRpcUrl)}`);
     }
 }

@@ -1,6 +1,7 @@
 import { Args, Flags } from "@oclif/core";
 import { BaseCommand } from "../../base-command.js";
 import defaults from "../../../common-utils/defaults.js";
+import { printableRpcUrl } from "../../../common-utils/rpc-url.js";
 import { PKCLogger } from "../../../util.js";
 import fs from "fs";
 import { validatePageSortFileFactory } from "@pkcprotocol/pkc-js/page-sorts";
@@ -88,6 +89,6 @@ export default class Install extends BaseCommand {
         const reload = await reloadPageSortsInDaemon(flags.pkcRpcUrl);
         const reloadWarning = installReloadWarning(PAGE_SORT_PACKAGE_KIND, reload, installed, flags.pkcRpcUrl);
         if (reloadWarning) this.warn(reloadWarning);
-        else if (reload.status === "reloaded") this.log(`reloaded ${installed.name}${version} in the daemon at ${flags.pkcRpcUrl}`);
+        else if (reload.status === "reloaded") this.log(`reloaded ${installed.name}${version} in the daemon at ${printableRpcUrl(flags.pkcRpcUrl)}`);
     }
 }
