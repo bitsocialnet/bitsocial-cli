@@ -158,6 +158,12 @@ export default class Daemon extends Command {
                 "Allow RPC clients to request community exports that include the community signer's private key (`bitsocial community export --includePrivateKey`). Disable with --no-allowPrivateKeyExport when exposing the RPC to untrusted clients",
             allowNo: true,
             default: true
+        }),
+
+        requireAuthKey: Flags.boolean({
+            description:
+                "Require the auth key from every RPC and web UI connection, also from this machine. Turn it on when a reverse proxy or tunnel on this machine forwards to the daemon, or when the machine runs containers or users you do not trust",
+            default: false
         })
     };
 
@@ -169,6 +175,7 @@ export default class Daemon extends Command {
         "bitsocial daemon '--pkcOptions.kuboRpcClientsOptions[0]' https://remoteipfsnode.com",
         "bitsocial daemon --chainProviderUrls https://mainnet.infura.io/v3/YOUR_KEY",
         "bitsocial daemon --no-allowPrivateKeyExport",
+        "bitsocial daemon --requireAuthKey",
     ];
 
     private _setupLogger() {
@@ -625,12 +632,14 @@ export default class Daemon extends Command {
                     console.log(`Loaded page sort packages: ${loadedPageSorts.map(formatChallengeNameVersion).join(", ")}`);
 
                 daemonServer = await startDaemonServer(pkcRpcUrl, ipfsGatewayEndpoint, mergedPkcOptions, {
-                    allowPrivateKeyExport: flags.allowPrivateKeyExport
+                    allowPrivateKeyExport: flags.allowPrivateKeyExport,
+                    requireAuthKey: flags.requireAuthKey
                 });
 
                 startedOwnRpc = true;
-                console.log(`pkc rpc: listening on ${pkcRpcUrl} (local connections only)`);
-                console.log(`pkc rpc: remote connections require the auth key in ${path.join(mergedPkcOptions.dataPath!, "auth-key")}`);
+                const whoNeedsTheKey = flags.requireAuthKey ? "every connection requires" : "remote connections require";
+                console.log(`pkc rpc: listening on ${pkcRpcUrl}${flags.requireAuthKey ? "" : " (local connections only)"}`);
+                console.log(`pkc rpc: ${whoNeedsTheKey} the auth key in ${path.join(mergedPkcOptions.dataPath!, "auth-key")}`);
 
                 console.log(`Bitsocial data path: ${path.resolve(mergedPkcOptions.dataPath!)}`);
                 console.log(`Communities in data path: `, daemonServer.listedSub);
