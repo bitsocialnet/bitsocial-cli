@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.27.0 (2026-12-19)
+
+* fix(daemon)!: keep RPC auth keys out of output (#330) ([634d191](https://github.com/bitsocialnet/bitsocial-cli/commit/634d191)), closes [#330](https://github.com/bitsocialnet/bitsocial-cli/issues/330)
+* chore(deps): upgrade @pkcprotocol/pkc-js from 0.0.191 to 0.0.194
+  * pkc-js [0.0.194](https://github.com/pkcprotocol/pkc-js/releases/tag/v0.0.194) (2026-12-18)
+    * feat(rpc): add opt-in requireAuthKey for localhost connections too ([#736](https://github.com/pkcprotocol/pkc-js/issues/736)) ([9ff648c](https://github.com/pkcprotocol/pkc-js/commit/9ff648caa7f36a2c5f27229baeae53b083d53ca3))
+  * pkc-js [0.0.193](https://github.com/pkcprotocol/pkc-js/releases/tag/v0.0.193) (2026-12-18)
+    * BREAKING CHANGE(rpc): PKCWsServer({ port }) only accepts connections from its own
+    * feat(rpc): listen on loopback by default, add a listenAddress option ([#735](https://github.com/pkcprotocol/pkc-js/issues/735)) ([f630fc1](https://github.com/pkcprotocol/pkc-js/commit/f630fc19656b18b56611c3892dc28e4c9519cc13))
+  * pkc-js [0.0.192](https://github.com/pkcprotocol/pkc-js/releases/tag/v0.0.192) (2026-12-18)
+    * fix(comment): comment.update() no longer stalls on a stopping instance or a post not yet published ([#733](https://github.com/pkcprotocol/pkc-js/issues/733)) ([069eb4d](https://github.com/pkcprotocol/pkc-js/commit/069eb4df8b1f41d11bfc96319f6eaa63ef5eb194)), closes [#712](https://github.com/pkcprotocol/pkc-js/issues/712) [#595](https://github.com/pkcprotocol/pkc-js/issues/595)
+
 ## <small>0.26.1 (2026-12-18)</small>
 
 * fix(docker): publish the kubo RPC API on loopback only in the examples ([933ccdc](https://github.com/bitsocialnet/bitsocial-cli/commit/933ccdc))
