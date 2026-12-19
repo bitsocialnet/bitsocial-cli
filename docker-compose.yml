@@ -8,8 +8,8 @@
 #   docker compose logs -f
 #
 # Access web UI:
-#   Open a local URL, or read /data/bitsocial/auth-key to construct a remote URL:
-#   http://localhost:9138/seedit                (local connections only)
+#   Read /data/bitsocial/auth-key, then open:
+#   http://localhost:9138/<auth-key>/seedit     (Docker host)
 #   http://<your-ip>:9138/<auth-key>/seedit     (remote connections)
 
 services:

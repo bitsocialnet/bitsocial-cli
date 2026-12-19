@@ -645,7 +645,7 @@ export default class Daemon extends Command {
                 for (const webui of daemonServer.webuis) {
                     const label = webuiLabel(webui.name);
                     for (const host of hosts)
-                        console.log(`WebUI (${label}): http://${host}:${rpcPort}/${webui.name} (remote access requires the auth key)`);
+                        console.log(`WebUI (${label}): http://${host}:${rpcPort}/<auth-key>/${webui.name} (read auth-key from the data directory)`);
                 }
             };
 

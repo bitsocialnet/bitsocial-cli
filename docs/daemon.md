@@ -53,7 +53,7 @@ pkc rpc: remote connections require the auth key in /home/me/.local/share/bitsoc
 Bitsocial data path: /home/me/.local/share/bitsocial
 Communities in data path:  [ 'mycommunity.bso' ]
 Only this machine can connect. To accept connections from other machines, restart with --pkcRpcUrl ws://0.0.0.0:9138
-WebUI (seedit - Similar to old reddit UI): http://localhost:9138/seedit (remote access requires the auth key)
+WebUI (seedit - Similar to old reddit UI): http://localhost:9138/<authKey>/seedit (read auth-key from the data directory)
 ```
 
 Communities that were started when the daemon last stopped are started again. pkc-js keeps that list in `<dataPath>/rpc-server/`.
