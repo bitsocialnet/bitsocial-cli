@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.28.0 (2026-12-29)
+
+* build(deps)!: upgrade pkc-js to 0.0.199 and @pkcprotocol/kubo to 0.43.2-pkc.13 (#339) ([2ad4ee9](https://github.com/bitsocialnet/bitsocial-cli/commit/2ad4ee9)), closes [#339](https://github.com/bitsocialnet/bitsocial-cli/issues/339)
+  * pkc-js [0.0.199](https://github.com/pkcprotocol/pkc-js/releases/tag/v0.0.199) (2026-12-29)
+    * BREAKING CHANGE(rpc): GET /exports/<exportId> now needs the RPC auth key wherever a WebSocket connection does (another machine, behind a proxy that adds X-Forwarded-For, a web page not on localhost, or everywhere with requireAuthKey). Send it as an `Authorization: Bearer <authKey>` header; it is not accepted in the URL. A request without it gets 401. A web page hosted on another origin cannot send the header, so it cannot download an export that needs the key.
+    * fix(community): send kubo a timeout with repo.gc and block.rm ([#761](https://github.com/pkcprotocol/pkc-js/issues/761)) ([aca426a](https://github.com/pkcprotocol/pkc-js/commit/aca426a1cf7eb0cd58ab4ff0f0975f088c0b80bb)), references [#748](https://github.com/pkcprotocol/pkc-js/issues/748)
+    * fix(kubo): bump the kubo fork to 0.43.2-pkc.13 and kubo-rpc-client to 7.1.0-pkc.12 ([#764](https://github.com/pkcprotocol/pkc-js/issues/764)) ([1c4f058](https://github.com/pkcprotocol/pkc-js/commit/1c4f05888548e790e75bcb0809bbc0c8ba067b95))
+    * fix(rpc): ask export downloads for the auth key wherever a connection needs it ([#760](https://github.com/pkcprotocol/pkc-js/issues/760)) ([d97661e](https://github.com/pkcprotocol/pkc-js/commit/d97661ec73b3a0c618949e6f9841ff66aeaa58f6)), closes [#743](https://github.com/pkcprotocol/pkc-js/issues/743) [bitsocialnet/BSIPs#113](https://github.com/bitsocialnet/BSIPs/issues/113)
+  * pkc-js [0.0.198](https://github.com/pkcprotocol/pkc-js/releases/tag/v0.0.198) (2026-12-19)
+  * pkc-js [0.0.197](https://github.com/pkcprotocol/pkc-js/releases/tag/v0.0.197) (2026-12-19)
+    * fix(defaults): replace third-party gateways, pubsub provider and HTTP routers ([#740](https://github.com/pkcprotocol/pkc-js/issues/740)) ([d8cf153](https://github.com/pkcprotocol/pkc-js/commit/d8cf153345a8574b77ca7399e665abe05d06d781)), references [#729](https://github.com/pkcprotocol/pkc-js/issues/729)
+
+
+### BREAKING CHANGE
+
+* The daemon asks an export download (GET /exports/<id>)
+for the RPC auth key wherever it asks a connection for it: from another
+machine, through a proxy that adds X-Forwarded-For, and everywhere with
+--requireAuthKey. Send the key as an "Authorization: Bearer <authKey>"
+header. It is not accepted in the URL, and a request without it gets
+401. "bitsocial community export" sends the header since 0.27.4, so
+update the CLI on machines that export from a remote daemon, and add
+the header to scripts that download the URL themselves.
+
 ## <small>0.27.4 (2026-12-29)</small>
 
 * feat(export): send the RPC auth key with the export download (#334) ([7ecb676](https://github.com/bitsocialnet/bitsocial-cli/commit/7ecb676)), closes [#334](https://github.com/bitsocialnet/bitsocial-cli/issues/334)
