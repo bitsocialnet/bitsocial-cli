@@ -1,4 +1,5 @@
 import { spawn } from "child_process";
+import { randomUUID } from "crypto";
 import { readFile } from "fs/promises";
 import path from "path";
 import { directory as randomDirectory } from "tempy";
@@ -67,6 +68,19 @@ describe("bitsocial daemon --requireAuthKey (issue #307)", () => {
         expect(fromEnv.exitCode, fromEnv.output).toBe(0);
         const fromFlag = await runBitsocial(["community", "list", "--pkcRpcUrl", keylessUrl], { PKC_RPC_URL: keyedUrl });
         expect(fromFlag.exitCode).not.toBe(0);
+    });
+
+    // An id no export has shows which check answered: without the key the daemon refuses before it looks the id up,
+    // with the key it looks it up and finds nothing (pkcprotocol/pkc-js#743)
+    it("asks an export download for the key, in a header and not in the URL", async () => {
+        const downloadUrl = `${keylessUrl.replace(/^ws/, "http").replace(/\/$/, "")}/exports/${randomUUID()}`;
+        const keyless = await fetch(downloadUrl);
+        expect(keyless.status).toBe(401);
+        expect(keyless.headers.get("www-authenticate")).toBe("Bearer");
+        const keyInUrl = await fetch(`${downloadUrl}?authKey=${authKey}`);
+        expect(keyInUrl.status).toBe(401);
+        const keyed = await fetch(downloadUrl, { headers: { Authorization: `Bearer ${authKey}` } });
+        expect(keyed.status).toBe(404);
     });
 
     it("says where the key is at start, without printing it", () => {

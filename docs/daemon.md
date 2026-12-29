@@ -100,7 +100,15 @@ With the flag on:
 - Clients that connect to `ws://localhost:9138` without a key stop working. That includes `bitsocial-seeder` and the seedit and 5chan desktop apps when they use this daemon.
 - The daemon does not start with a key that a URL changes, such as one with a space. Letters, digits, `-` and `_` are safe, and a generated key always works.
 
-It does not protect against a program running as the daemon's own OS user, which can read `auth-key` and the community databases. Export downloads (`/exports/<id>`) do not ask for the key in either mode; their random id protects them.
+It does not protect against a program running as the daemon's own OS user, which can read `auth-key` and the community databases.
+
+### Export downloads
+
+A download (`GET /exports/<id>`) needs the auth key wherever an RPC connection does: from another machine, through a proxy that adds `X-Forwarded-For`, from a web page that is not on a loopback origin, and from everywhere with `--requireAuthKey`. The random id is needed as well.
+
+- The key goes in an `Authorization: Bearer <authKey>` header, which `bitsocial community export` sends. It is not accepted in the URL.
+- A request without it gets `401`, and the export stays in place.
+- A web page served from another origin cannot send the header, so it cannot download an export that needs the key.
 
 ## Ports
 
