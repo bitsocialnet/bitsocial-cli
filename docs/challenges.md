@@ -1,6 +1,6 @@
 # Challenge packages
 
-A challenge package is an npm package whose default export is a pkc-js challenge factory. Installing one registers it into `PKC.challenges` under its **package name**, so a community can name it in `settings.challenges[i].name`, the same way it names a pkc-js built-in such as `question`.
+A challenge package is an npm package whose default export is a pkc-js challenge factory. Installing one registers it on the daemon's PKC instance (`pkc.settings.challenges`) under its **package name**, so a community can name it in `settings.challenges[i].name`, the same way it names a pkc-js built-in such as `question`.
 
 Page sort packages work the same way; see [page-sorts.md](page-sorts.md). Both kinds share `src/common-utils/package-registry.ts`.
 
@@ -54,8 +54,8 @@ Each directory is a fully installed package (its own `node_modules`). `list` rea
 
 ## How the daemon loads them
 
-- **At start:** `bitsocial daemon` loads every package under `<dataPath>/challenges/` into `PKC.challenges` before starting the RPC server, and logs `Loaded challenge packages: name@version, ...`. A package that fails to import is logged and skipped. It does not stop the daemon.
-- **Hot reload:** after `install` or `remove`, the CLI POSTs to the daemon's reload endpoint, which re-reads the directory and notifies settings subscribers. The daemon answers with the packages it loaded. `install` prints `reloaded <name>@<version> in the daemon at <url>` only when that list has the version it installed, and warns otherwise (the package failed to import in the daemon, or the daemon uses another data path). `remove` warns when the daemon still lists the package or failed to reload. Running communities pick up the change on their next cycle, and nothing is restarted.
+- **At start:** `bitsocial daemon` imports every package under `<dataPath>/challenges/` and passes them to the PKC of its RPC server in the `challenges` option, so each is registered before a community starts, and logs `Loaded challenge packages: name@version, ...`. A package that fails to import is logged and skipped. It does not stop the daemon.
+- **Hot reload:** after `install` or `remove`, the CLI POSTs to the daemon's reload endpoint, which re-reads the directory, registers what is installed (`pkc.registerChallenges`) and unregisters what it had registered and is no longer installed (`pkc.unregisterChallenges`). pkc-js then tells settings subscribers which names changed. The daemon answers with the packages it loaded and, under `builtIn`, the names pkc-js serves itself after the reload. `install` prints `reloaded <name>@<version> in the daemon at <url>` only when that list has the version it installed, and warns otherwise (the package failed to import in the daemon, or the daemon uses another data path). `remove` warns when the daemon still lists the package or failed to reload. A running community that names a changed package picks the change up when pkc-js announces it, and nothing is restarted. A package whose import is the one already registered changes nothing.
   - `POST http://<host>:<port>/api/challenges/reload` is local only (403 for remote connections). It also answers 403 to local ones when the daemon runs with [`--requireAuthKey`](daemon.md#requiring-the-auth-key-from-every-connection).
   - `POST http://<host>:<port>/<authKey>/api/challenges/reload` works remotely, and locally with `--requireAuthKey`. The CLI uses this one when `--pkcRpcUrl` includes the auth key path (`ws://host:9138/<authKey>`).
   - The reload URL is derived from `--pkcRpcUrl`, and a wildcard host (`0.0.0.0`, `::`) is dialed as `127.0.0.1`.
@@ -67,7 +67,9 @@ If a reinstalled package fails to import on reload, the daemon keeps the previou
 
 ## Shadowing a built-in
 
-pkc-js ships built-in challenges: `text-math`, `fail`, `blacklist`, `whitelist`, `question`, `publication-match`. A package with the same name as a built-in replaces it in `PKC.challenges` for this daemon. `remove` puts the built-in back on the next reload instead of deleting the key. A package name that was never a built-in is simply deleted from the registry.
+pkc-js ships built-in challenges: `text-math`, `fail`, `blacklist`, `whitelist`, `question`, `publication-match`. A package with the same name as a built-in takes its place for this daemon (`pkc.settings.challenges[name].source` is then `registered` instead of `built-in`). When the package is removed, pkc-js lists the built-in again on the next reload. A package name that was never a built-in is simply gone from the registry.
+
+Whether a name is also a built-in is known to the daemon's PKC instance, not to the `remove` command. So when `remove` refuses because a community still names the package, it says both outcomes: those communities use the built-in of that name if pkc-js ships one, and otherwise reject every publication. With `--force`, the warning after the removal is exact when a daemon answered the reload (it reports its built-ins), and says both outcomes when none did.
 
 ## Using a challenge in a community
 

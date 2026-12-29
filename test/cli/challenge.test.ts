@@ -537,24 +537,28 @@ describe("bitsocial challenge remove: in-use check against the daemon", () => {
     });
 
     // Removing a package named after a pkc-js built-in hands the built-in back: nothing breaks, but the community's
-    // challenge changes, so it still refuses and says what removal would do
-    it("refuses a package that shadows a pkc-js built-in, and says it would fall back to the built-in", async () => {
+    // challenge changes, so it still refuses. Whether a name is also a built-in is on the daemon's PKC instance
+    // (pkc-js#775), which this command does not have before a removal, so it says both outcomes
+    it("refuses a package named after a pkc-js built-in, and says what removal does with and without a built-in", async () => {
         const dataPath = randomDirectory();
         await installAt(dataPath, "question");
         fakeDaemon(settingsByAddress);
         const { result } = await runCliCommand(["challenge", "remove", "question", "--pkcOptions.dataPath", dataPath]);
         const message = unwrap(result.error?.message ?? "");
         expect(message).toContain("board.bso settings.challenges[0]");
-        expect(message).toContain('falls back to the pkc-js built-in challenge of the same name');
+        expect(message).toContain('those communities use the pkc-js built-in challenge named "question" if pkc-js ships one');
+        expect(message).toContain("otherwise reject every publication and fail to start until their settings are fixed");
         expect(fs.existsSync(path.join(dataPath, "challenges", "question"))).toBe(true);
     });
 
-    it("--force on a package that shadows a built-in warns that communities now use the built-in", async () => {
+    it("--force with no daemon to ask says both outcomes", async () => {
         const dataPath = randomDirectory();
         await installAt(dataPath, "question");
         const result = await runBitsocialChallenge(["remove", "question", "--force", "--pkcOptions.dataPath", dataPath, "--pkcRpcUrl", NO_DAEMON_RPC_URL]);
         expect(result.exitCode).toBe(0);
-        expect(unwrap(result.stderr)).toContain('still names "question" now uses the pkc-js built-in challenge of the same name');
+        const warning = unwrap(result.stderr);
+        expect(warning).toContain('still names "question" uses the pkc-js built-in challenge of the same name if pkc-js ships one');
+        expect(warning).toContain("otherwise rejects every publication and fails to start until that entry is changed");
     });
 });
 
@@ -632,6 +636,31 @@ describe("bitsocial challenge install/remove: what the daemon reload reports", (
         expect(result.exitCode, result.stderr).toBe(0);
         expect(result.stdout).not.toContain("reloaded");
         expect(unwrap(result.stderr)).toContain(`The daemon at ${printedRpcUrl} failed to reload its challenges (Error: disk on fire)`);
+    });
+
+    // After a removal the daemon's reload answer lists the names pkc-js serves itself (pkc-js#775), which is what a
+    // removed name falls back to, or does not
+    it("remove --force says the built-in took over when the daemon reports the name as a built-in", async () => {
+        reloadResponse = { status: 200, body: { ok: true, challenges: [], builtIn: ["question", "test-challenge"] } };
+        const result = await removeWithForce();
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(unwrap(result.stderr)).toContain('still names "test-challenge" now uses the pkc-js built-in challenge of the same name.');
+    });
+
+    it("remove --force says communities reject publications when the daemon reports no built-in of that name", async () => {
+        reloadResponse = { status: 200, body: { ok: true, challenges: [], builtIn: ["question"] } };
+        const result = await removeWithForce();
+        expect(result.exitCode, result.stderr).toBe(0);
+        const warning = unwrap(result.stderr);
+        expect(warning).toContain('still names "test-challenge" rejects every publication and fails to start until that entry is changed.');
+        expect(warning).not.toContain("built-in");
+    });
+
+    it("remove --force says both outcomes when the daemon's answer does not list its built-ins", async () => {
+        reloadResponse = { status: 200, body: { ok: true, challenges: [] } };
+        const result = await removeWithForce();
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(unwrap(result.stderr)).toContain("uses the pkc-js built-in challenge of the same name if pkc-js ships one");
     });
 
     it("remove warns when the daemon still reports the package loaded", async () => {

@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { directory as randomDirectory } from "tempy";
 import fsPromise from "fs/promises";
 import path from "path";
@@ -6,9 +6,9 @@ import { pathToFileURL } from "url";
 import { execFile } from "child_process";
 import { promisify } from "util";
 import PKC from "@pkcprotocol/pkc-js";
-import { loadChallengesIntoPKC, hashChallengePackageContents } from "../../src/challenge-packages/challenge-utils.js";
+import { reloadChallengesIntoPKC, hashChallengePackageContents } from "../../src/challenge-packages/challenge-utils.js";
 
-// Issue #124: loadChallengesIntoPKC() imports every package from the same entry URL on
+// Issue #124: reloadChallengesIntoPKC() imports every package from the same entry URL on
 // every reload. Node caches ESM modules by URL, so replacing a package in place (what
 // `bitsocial challenge install` does for an already-installed name) leaves the daemon
 // running the previously evaluated module even though package.json reports the new version.
@@ -56,7 +56,19 @@ const installChallengePackage = async (
     await fsPromise.rename(stagingDir, destDir);
 };
 
-const getLoadedFactory = () => (PKC as any).challenges[CHALLENGE_NAME];
+// The PKC of a daemon: packages are registered on the instance (pkc-js#775), which is where a community looks them up
+let pkc: Awaited<ReturnType<typeof PKC>>;
+beforeAll(async () => {
+    pkc = await PKC({ dataPath: randomDirectory(), httpRoutersOptions: [] });
+});
+afterAll(async () => {
+    await pkc.destroy();
+});
+
+// What the daemon does on a reload request, on its PKC
+const loadChallengesIntoPKC = (dataPath: string) => reloadChallengesIntoPKC(pkc, dataPath);
+
+const getLoadedFactory = () => (pkc.settings.challenges[CHALLENGE_NAME]?.factory as any) ?? undefined;
 
 const getActiveChallengeText = (): string => getLoadedFactory()({ challengeSettings: { name: CHALLENGE_NAME } }).challenge;
 
@@ -66,7 +78,7 @@ const verifyWithActiveChallenge = async (answer: string): Promise<boolean> => {
     return (await challenge.verify(answer)).success;
 };
 
-describe("loadChallengesIntoPKC module cache", { timeout: 60_000 }, () => {
+describe("reloadChallengesIntoPKC module cache", { timeout: 60_000 }, () => {
     it("activates the new code when a package is replaced under the same name", async () => {
         const dataPath = randomDirectory();
         const challengesDir = path.join(dataPath, "challenges");
@@ -161,7 +173,8 @@ describe("loadChallengesIntoPKC module cache", { timeout: 60_000 }, () => {
 import fs from "fs/promises";
 import path from "path";
 import PKC from "@pkcprotocol/pkc-js";
-import { loadChallengesIntoPKC } from ${JSON.stringify(challengeUtilsUrl)};
+import { reloadChallengesIntoPKC } from ${JSON.stringify(challengeUtilsUrl)};
+const pkc = await PKC({ dataPath: ${JSON.stringify(randomDirectory())}, httpRoutersOptions: [] });
 const dir = path.join(${JSON.stringify(dataPath)}, "challenges", ${JSON.stringify(CHALLENGE_NAME)});
 const results = [];
 let previousFactory;
@@ -172,11 +185,12 @@ for (const step of ${JSON.stringify(steps)}) {
         await fs.writeFile(path.join(dir, "package.json"), JSON.stringify({ name: ${JSON.stringify(CHALLENGE_NAME)}, version: "1.0.0", type: "commonjs" }));
         await fs.writeFile(path.join(dir, "index.js"), "module.exports = () => ({ type: 'text/plain', challenge: " + JSON.stringify(step.challenge) + " });");
     }
-    await loadChallengesIntoPKC(${JSON.stringify(dataPath)});
-    const factory = PKC.challenges[${JSON.stringify(CHALLENGE_NAME)}];
+    await reloadChallengesIntoPKC(pkc, ${JSON.stringify(dataPath)});
+    const factory = pkc.settings.challenges[${JSON.stringify(CHALLENGE_NAME)}].factory;
     results.push({ challenge: factory({}).challenge, sameFactory: factory === previousFactory });
     previousFactory = factory;
 }
+await pkc.destroy();
 console.log(JSON.stringify(results));
 `;
             const { stdout } = await execFileAsync(process.execPath, ["--input-type=module", "-e", script], { cwd: process.cwd() });
@@ -201,9 +215,9 @@ console.log(JSON.stringify(results));
     });
 });
 
-// loadChallengesIntoPKC only ever added to the registry, so a challenge stayed live after
+// The loader only ever added to the registry, so a challenge stayed live after
 // `challenge remove` until the daemon restarted.
-describe("loadChallengesIntoPKC unregistering", { timeout: 60_000 }, () => {
+describe("reloadChallengesIntoPKC unregistering", { timeout: 60_000 }, () => {
     it("unregisters a challenge whose package is gone", async () => {
         const dataPath = randomDirectory();
         const challengesDir = path.join(dataPath, "challenges");
@@ -220,12 +234,13 @@ describe("loadChallengesIntoPKC unregistering", { timeout: 60_000 }, () => {
         expect(getLoadedFactory()).toBeUndefined();
     });
 
-    it("restores a shadowed pkc-js built-in instead of deleting it", async () => {
+    it("a pkc-js built-in is listed again once the package named after it is gone", async () => {
         const dataPath = randomDirectory();
         const challengesDir = path.join(dataPath, "challenges");
         const builtInName = "question";
-        const builtInFactory = (PKC as any).challenges[builtInName];
+        const builtInFactory = pkc.settings.challenges[builtInName].factory;
         expect(builtInFactory).toBeTypeOf("function");
+        expect(pkc.settings.challenges[builtInName].source).toBe("built-in");
 
         const packageDir = path.join(challengesDir, builtInName);
         await fsPromise.mkdir(packageDir, { recursive: true });
@@ -242,12 +257,13 @@ describe("loadChallengesIntoPKC unregistering", { timeout: 60_000 }, () => {
         );
 
         await loadChallengesIntoPKC(dataPath);
-        expect((PKC as any).challenges[builtInName]).not.toBe(builtInFactory);
+        expect(pkc.settings.challenges[builtInName].factory).not.toBe(builtInFactory);
+        expect(pkc.settings.challenges[builtInName].source).toBe("registered");
 
         await fsPromise.rm(packageDir, { recursive: true, force: true });
         await loadChallengesIntoPKC(dataPath);
 
-        expect((PKC as any).challenges[builtInName]).toBe(builtInFactory);
+        expect(pkc.settings.challenges[builtInName]).toEqual({ factory: builtInFactory, source: "built-in" });
     });
 
     it("keeps the working factory when a replacement fails to import", async () => {

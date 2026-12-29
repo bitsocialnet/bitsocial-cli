@@ -7,6 +7,17 @@ import type { AddressInfo } from "net";
 import { directory as randomDirectory } from "tempy";
 import { startDaemonServer } from "../../dist/webui/daemon-server.js";
 
+// The PKC of the fake RPC server: its communities, and the registries of a pkc-js PKC instance, which the reload
+// endpoints register packages on (pkc-js#775)
+const fakePkc = () => ({
+    communities: [],
+    settings: { challenges: { question: { source: "built-in" } }, pageSorts: { hot: { source: "built-in" } } },
+    registerChallenges: vi.fn(),
+    unregisterChallenges: vi.fn(),
+    registerPageSorts: vi.fn(),
+    unregisterPageSorts: vi.fn()
+});
+
 const { pkcWsServerFake } = vi.hoisted(() => ({ pkcWsServerFake: vi.fn() }));
 vi.mock("@pkcprotocol/pkc-js/rpc", () => ({ default: { PKCWsServer: pkcWsServerFake } }));
 
@@ -23,7 +34,7 @@ describe.each([
         pkcWsServerFake.mockReset();
         pkcWsServerFake.mockImplementation(async (options: { server: http.Server }) => {
             port = (options.server.address() as AddressInfo).port;
-            return { pkc: { communities: [] }, notifySettingsChange: vi.fn(async () => {}), destroy: vi.fn(async () => {}) };
+            return { pkc: fakePkc(), destroy: vi.fn(async () => {}) };
         });
         daemonServer = await startDaemonServer(
             new URL("ws://127.0.0.1:0"),
@@ -77,6 +88,8 @@ describe.each([
         if (requireAuthKey) expect(JSON.parse(keyless.body)).toMatchObject({ ok: false, error: expect.stringContaining("auth key") });
         const keyed = await request(`/${daemonServer.rpcAuthKey}/api/${kind}/reload`, { method: "POST" });
         expect(keyed.status).toBe(200);
+        // the names pkc-js serves itself after the reload, for `challenge remove` to say what a removed name falls back to
+        expect(JSON.parse(keyed.body)).toMatchObject({ ok: true, builtIn: [kind === "challenges" ? "question" : "hot"] });
     });
 });
 
@@ -89,7 +102,7 @@ describe("requireAuthKey with a hand-set key", () => {
         pkcWsServerFake.mockReset();
         pkcWsServerFake.mockImplementation(async (options: { server: http.Server }) => {
             port = (options.server.address() as AddressInfo).port;
-            return { pkc: { communities: [] }, notifySettingsChange: vi.fn(async () => {}), destroy: vi.fn(async () => {}) };
+            return { pkc: fakePkc(), destroy: vi.fn(async () => {}) };
         });
         daemonServer = await startDaemonServer(
             new URL("ws://127.0.0.1:0"),

@@ -25,8 +25,8 @@ import { startDaemonServer, webuiHosts, webuiLabel } from "../../webui/daemon-se
 import { isLoopbackHostname } from "../../webui/listen.js";
 import { printableRpcUrl } from "../../common-utils/rpc-url.js";
 import { printBanner } from "../ascii-banner.js";
-import { loadChallengesIntoPKC, formatChallengeNameVersion } from "../../challenge-packages/challenge-utils.js";
-import { loadPageSortsIntoPKC } from "../../page-sort-packages/page-sort-utils.js";
+import { loadChallengesForPKCOptions, formatChallengeNameVersion } from "../../challenge-packages/challenge-utils.js";
+import { loadPageSortsForPKCOptions } from "../../page-sort-packages/page-sort-utils.js";
 import { migrateDataDirectory } from "../../common-utils/data-migration.js";
 import { createBsoResolvers, DEFAULT_PROVIDERS, redactProviderUrl } from "../../common-utils/resolvers.js";
 import { pruneStaleStates, writeDaemonState, deleteDaemonState, detectSelfSupervisor, pickDaemonEnv, DAEMON_SHUTDOWN_TIMEOUT_MS } from "../../common-utils/daemon-state.js";
@@ -623,16 +623,22 @@ export default class Daemon extends Command {
                     );
                 }
 
-                // Load installed challenge packages before starting the RPC server
-                const loadedChallenges = await loadChallengesIntoPKC(mergedPkcOptions.dataPath);
-                if (loadedChallenges.length > 0)
-                    console.log(`Loaded challenge packages: ${loadedChallenges.map(formatChallengeNameVersion).join(", ")}`);
+                // Import the installed challenge packages before starting the RPC server. They are registered on its
+                // PKC through the `challenges` option, so each one is there before a community starts (pkc-js#775)
+                const challengePackages = await loadChallengesForPKCOptions(mergedPkcOptions.dataPath);
+                if (challengePackages.loaded.length > 0)
+                    console.log(`Loaded challenge packages: ${challengePackages.loaded.map(formatChallengeNameVersion).join(", ")}`);
                 // and page sort packages, so settings.pages can name them (issue #164)
-                const loadedPageSorts = await loadPageSortsIntoPKC(mergedPkcOptions.dataPath);
-                if (loadedPageSorts.length > 0)
-                    console.log(`Loaded page sort packages: ${loadedPageSorts.map(formatChallengeNameVersion).join(", ")}`);
+                const pageSortPackages = await loadPageSortsForPKCOptions(mergedPkcOptions.dataPath);
+                if (pageSortPackages.loaded.length > 0)
+                    console.log(`Loaded page sort packages: ${pageSortPackages.loaded.map(formatChallengeNameVersion).join(", ")}`);
+                const pkcOptionsWithPackages = {
+                    ...mergedPkcOptions,
+                    challenges: { ...mergedPkcOptions.challenges, ...challengePackages.factories },
+                    pageSorts: { ...mergedPkcOptions.pageSorts, ...pageSortPackages.factories }
+                };
 
-                daemonServer = await startDaemonServer(pkcRpcUrl, ipfsGatewayEndpoint, mergedPkcOptions, {
+                daemonServer = await startDaemonServer(pkcRpcUrl, ipfsGatewayEndpoint, pkcOptionsWithPackages, {
                     allowPrivateKeyExport: flags.allowPrivateKeyExport,
                     requireAuthKey: flags.requireAuthKey
                 });

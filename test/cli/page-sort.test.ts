@@ -10,14 +10,14 @@ import dns from "node:dns";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import PKC from "@pkcprotocol/pkc-js";
-import { findPageSortUsages, loadPageSortsIntoPKC, reloadPageSortsInDaemon } from "../../src/page-sort-packages/page-sort-utils.js";
+import { findPageSortUsages, reloadPageSortsIntoPKC, reloadPageSortsInDaemon } from "../../src/page-sort-packages/page-sort-utils.js";
 import { reloadUrlFromPkcRpcUrl } from "../../src/common-utils/package-registry.js";
 import { PAGE_SORT_PACKAGE_KIND } from "../../src/page-sort-packages/page-sort-utils.js";
 import { clearPkcRpcConnectOverride, setPkcRpcConnectOverride } from "../helpers/pkc-test-overrides.js";
 import { runCliCommand } from "../helpers/run-cli.js";
 dns.setDefaultResultOrder("ipv4first");
 
-// Page sort packages (issue #164): same install machinery as challenges, registered into PKC.pageSorts.
+// Page sort packages (issue #164): same install machinery as challenges, registered on the daemon's PKC (pkc.settings.pageSorts).
 
 const createMinimalPageSortDir = async (dir: string, name: string, opts?: { version?: string; description?: string; sortName?: string }): Promise<void> => {
     await fsPromise.mkdir(dir, { recursive: true });
@@ -252,28 +252,36 @@ describe("page sort packages in the daemon", () => {
         expect(findPageSortUsages(undefined, "b")).toEqual([]);
     });
 
-    it("loadPageSortsIntoPKC registers packages into PKC.pageSorts and hands a shadowed built-in back on removal", async () => {
+    it("reloadPageSortsIntoPKC registers packages on the PKC, and pkc-js lists a built-in again once its package is gone", async () => {
         const dataPath = randomDirectory();
-        const registry = (PKC as unknown as { pageSorts: Record<string, unknown> }).pageSorts;
-        const builtInActive = registry["active"];
-        // An unscoped package named after a built-in shadows it, like a challenge package does
+        const pkc = await PKC({ dataPath: randomDirectory(), httpRoutersOptions: [] });
+        const registry = () => pkc.settings.pageSorts;
+        const builtInActive = registry()["active"].factory;
+        const changes: string[][] = [];
+        pkc.on("pagesortschange", ({ names }) => changes.push([...names].sort()));
+        // An unscoped package named after a built-in takes its place, like a challenge package does
         await createMinimalPageSortDir(path.join(dataPath, "page-sorts", "active"), "active", { version: "9.9.9", description: "shadow" });
         await createMinimalPageSortDir(path.join(dataPath, "page-sorts", "@test-scope", "loaded-sort"), "@test-scope/loaded-sort", {
             version: "1.0.0"
         });
         try {
-            const loaded = await loadPageSortsIntoPKC(dataPath);
+            const loaded = await reloadPageSortsIntoPKC(pkc, dataPath);
             expect(loaded.map((p) => p.name).sort()).toEqual(["@test-scope/loaded-sort", "active"]);
-            expect(typeof registry["@test-scope/loaded-sort"]).toBe("function");
-            expect((registry["active"] as () => { description: string })().description).toBe("shadow");
+            expect(registry()["@test-scope/loaded-sort"].source).toBe("registered");
+            expect(registry()["active"].source).toBe("registered");
+            expect((registry()["active"].factory as unknown as () => { description: string })().description).toBe("shadow");
+
+            // the same packages again: pkc-js is told nothing changed
+            await reloadPageSortsIntoPKC(pkc, dataPath);
+            expect(changes).toEqual([["@test-scope/loaded-sort", "active"]]);
 
             await fsPromise.rm(path.join(dataPath, "page-sorts"), { recursive: true });
-            await loadPageSortsIntoPKC(dataPath);
-            expect(registry["active"]).toBe(builtInActive);
-            expect("@test-scope/loaded-sort" in registry).toBe(false);
+            await reloadPageSortsIntoPKC(pkc, dataPath);
+            expect(registry()["active"]).toEqual({ factory: builtInActive, source: "built-in" });
+            expect("@test-scope/loaded-sort" in registry()).toBe(false);
+            expect(changes).toHaveLength(2);
         } finally {
-            registry["active"] = builtInActive;
-            delete registry["@test-scope/loaded-sort"];
+            await pkc.destroy();
         }
     });
 
