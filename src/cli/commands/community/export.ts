@@ -310,7 +310,7 @@ export default class Export extends BaseCommand {
         }
         this._printProgress(quiet, `Downloading snapshot from ${downloadUrl}\n`);
         // In a header, which unlike the URL does not end up in access logs. fetch drops it on a redirect to another
-        // origin. Servers that don't ask for the key on this endpoint ignore it (pkcprotocol/pkc-js#743)
+        // origin. The server asks for it wherever it asks a connection for the key; older servers ignore it (pkcprotocol/pkc-js#743)
         const response = await fetch(downloadUrl, { signal, headers: authKey ? { Authorization: `Bearer ${authKey}` } : undefined });
         if (!response.ok || !response.body) {
             this.error(`Failed to download export from ${record.url}: HTTP ${response.status}`);
