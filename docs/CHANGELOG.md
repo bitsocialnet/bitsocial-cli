@@ -1,5 +1,9 @@
 # Changelog
 
+## <small>0.27.4 (2026-12-29)</small>
+
+* feat(export): send the RPC auth key with the export download (#334) ([7ecb676](https://github.com/bitsocialnet/bitsocial-cli/commit/7ecb676)), closes [#334](https://github.com/bitsocialnet/bitsocial-cli/issues/334)
+
 ## <small>0.27.3 (2026-12-19)</small>
 
 * fix: do not print the auth key of --pkcRpcUrl, and fix --requireAuthKey edge cases ([eb75fba](https://github.com/bitsocialnet/bitsocial-cli/commit/eb75fba))
