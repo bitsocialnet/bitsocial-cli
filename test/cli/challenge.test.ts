@@ -410,7 +410,7 @@ describe("bitsocial challenge remove", () => {
         expect(result.exitCode).toBe(0);
         expect(result.stdout).toContain("removed test-challenge@1.0.0");
         expect(unwrap(result.stderr)).toContain(
-            'Skipped the in-use check. A community whose settings.challenges still names "test-challenge" rejects every publication and fails to start'
+            'Skipped the in-use check. A community whose settings.challenges still names "test-challenge" uses the pkc-js built-in challenge of the same name if pkc-js ships one, and otherwise rejects every publication and fails to start until that entry is changed.'
         );
 
         // Verify it's gone
