@@ -4,7 +4,9 @@ import {
     getPackagesDir,
     hashPackageContents,
     listInstalledPackages,
-    loadPackagesIntoPKC,
+    loadPackagesForPKCOptions,
+    reloadPackagesIntoPKC,
+    type PKCWithRegistries,
     packageNameToDir,
     readPackageJson,
     reloadPackagesInDaemon,
@@ -15,7 +17,7 @@ import {
     type PackageKind
 } from "../common-utils/package-registry.js";
 
-// Challenge packages: npm packages whose default export is registered into PKC.challenges.
+// Challenge packages: npm packages whose default export is registered on the daemon's PKC (pkc.settings.challenges).
 // The machinery is shared with page sort packages in common-utils/package-registry.ts.
 
 export {
@@ -60,8 +62,12 @@ export const reloadChallengesInDaemon = (pkcRpcUrl: string | URL, timeoutMs = CH
 
 export const hashChallengePackageContents = hashPackageContents;
 
-export const loadChallengesIntoPKC = (dataPath?: string): Promise<InstalledChallenge[]> =>
-    loadPackagesIntoPKC(CHALLENGE_PACKAGE_KIND, dataPath);
+/** The installed challenge packages as the `challenges` PKC option takes them, for the PKC the daemon creates. */
+export const loadChallengesForPKCOptions = (dataPath?: string) => loadPackagesForPKCOptions(CHALLENGE_PACKAGE_KIND, dataPath);
+
+/** Register what is installed now on a running PKC, and take off what is no longer installed. */
+export const reloadChallengesIntoPKC = (pkc: PKCWithRegistries, dataPath?: string): Promise<InstalledChallenge[]> =>
+    reloadPackagesIntoPKC(CHALLENGE_PACKAGE_KIND, pkc, dataPath);
 
 /** Where a community's settings.challenges names `challengeName`, e.g. "challenges[1]". An entry with a path loads that file instead. */
 export function findChallengeUsages(challengeSettings: { name?: string; path?: string }[] | undefined, challengeName: string): string[] {

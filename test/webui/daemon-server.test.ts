@@ -7,6 +7,17 @@ import { directory as randomDirectory } from "tempy";
 import { startDaemonServer, _generateModifiedIndexHtmlWithRpcSettings, webuiLabel, authKeyRoute } from "../../dist/webui/daemon-server.js";
 import packageJson from "../../package.json" with { type: "json" };
 
+// The PKC of the fake RPC server: its communities, and the registries of a pkc-js PKC instance, which the reload
+// endpoints register packages on (pkc-js#775)
+const fakePkc = () => ({
+    communities: [],
+    settings: { challenges: { question: { source: "built-in" } }, pageSorts: { hot: { source: "built-in" } } },
+    registerChallenges: vi.fn(),
+    unregisterChallenges: vi.fn(),
+    registerPageSorts: vi.fn(),
+    unregisterPageSorts: vi.fn()
+});
+
 // Intercept the PKCWsServer constructor so the plumbing tests below can assert the exact
 // options startDaemonServer passes to it, without booting a real pkc instance.
 // The bind-contract test is unaffected: it rejects before the RPC server is created.
@@ -65,7 +76,7 @@ describe("startDaemonServer → PKCWsServer plumbing", () => {
     beforeEach(() => {
         pkcWsServerFake.mockReset();
         pkcWsServerFake.mockResolvedValue({
-            pkc: { communities: [] },
+            pkc: fakePkc(),
             destroy: vi.fn(async () => {})
         });
     });
@@ -129,7 +140,7 @@ describe("startDaemonServer → PKCWsServer plumbing", () => {
                     }, 20);
                 }
             });
-            return { pkc: { communities: [] }, destroy: vi.fn(async () => {}) };
+            return { pkc: fakePkc(), destroy: vi.fn(async () => {}) };
         });
 
         const daemonServer = await startOnRandomPort();
@@ -163,7 +174,7 @@ describe("local webui route Host handling", () => {
         pkcWsServerFake.mockReset();
         pkcWsServerFake.mockImplementation(async (options: { server: import("http").Server }) => {
             boundPort = (options.server.address() as import("net").AddressInfo).port;
-            return { pkc: { communities: [] }, destroy: vi.fn(async () => {}) };
+            return { pkc: fakePkc(), destroy: vi.fn(async () => {}) };
         });
         daemonServer = await startDaemonServer(new URL("ws://127.0.0.1:0"), new URL("http://127.0.0.1:6754"), {
             dataPath: randomDirectory()
@@ -243,7 +254,7 @@ describe("web UIs that are not the pinned version", () => {
         pkcWsServerFake.mockReset();
         pkcWsServerFake.mockImplementation(async (options: { server: import("http").Server }) => {
             boundPort = (options.server.address() as import("net").AddressInfo).port;
-            return { pkc: { communities: [] }, destroy: vi.fn(async () => {}) };
+            return { pkc: fakePkc(), destroy: vi.fn(async () => {}) };
         });
         daemonServer = await startDaemonServer(
             new URL("ws://127.0.0.1:0"),
@@ -343,7 +354,7 @@ describe("auth key routes match the key literally", () => {
             pkcWsServerFake.mockReset();
             pkcWsServerFake.mockImplementation(async (options: { server: import("http").Server }) => {
                 boundPort = (options.server.address() as import("net").AddressInfo).port;
-                return { pkc: { communities: [] }, destroy: vi.fn(async () => {}), notifySettingsChange: vi.fn(async () => {}) };
+                return { pkc: fakePkc(), destroy: vi.fn(async () => {}) };
             });
         });
         afterEach(async () => {

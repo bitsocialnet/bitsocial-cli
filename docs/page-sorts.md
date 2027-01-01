@@ -1,6 +1,6 @@
 # Page sort packages
 
-A page sort package is an npm package whose default export is a pkc-js page sort factory. Installing one registers it into `PKC.pageSorts` under its **package name**, so a community can name it in `settings.pages.posts[i].name` or `settings.pages.replies[i].name`, the same way it names a pkc-js built-in sort such as `hot`.
+A page sort package is an npm package whose default export is a pkc-js page sort factory. Installing one registers it on the daemon's PKC instance (`pkc.settings.pageSorts`) under its **package name**, so a community can name it in `settings.pages.posts[i].name` or `settings.pages.replies[i].name`, the same way it names a pkc-js built-in sort such as `hot`.
 
 Install, storage, loading and hot reload work exactly as for challenge packages ([challenges.md](challenges.md)); this doc repeats the essentials and covers what is specific to page sorts: `sortName` and the in-use check on remove.
 
@@ -31,7 +31,7 @@ bitsocial page-sort install ./my-local-page-sort
 
 Two names matter:
 
-- **Package name** (`@pkcprotocol/active-page-sort`): the key in `PKC.pageSorts`, and what `settings.pages.posts[i].name` refers to.
+- **Package name** (`@pkcprotocol/active-page-sort`): the key in `pkc.settings.pageSorts`, and what `settings.pages.posts[i].name` refers to.
 - **`sortName`** (e.g. `active`): declared by the package itself. It is the key the community publishes pages under in `pageCids`, so it is what clients and frontends ask for. A `settings.pages` entry can replace it with its own `sortName` (pkc-js 0.0.143 and later); see [Using a page sort in a community](#using-a-page-sort-in-a-community).
 
 They need not match. `list` shows both:
@@ -68,7 +68,7 @@ Same mechanism as challenges ([details](challenges.md#how-the-daemon-loads-them)
 
 ### Shadowing a built-in
 
-pkc-js built-in sorts: `hot`, `new`, `old`, `best`, `top`, `topHour`, `topDay`, `topWeek`, `topMonth`, `topYear`, `topAll`, `active`, `controversial`, `newFlat`, `oldFlat`. A package with the same name as a built-in replaces it for this daemon. `remove` puts the built-in back on the next reload.
+pkc-js built-in sorts: `hot`, `new`, `old`, `best`, `top`, `topHour`, `topDay`, `topWeek`, `topMonth`, `topYear`, `topAll`, `active`, `controversial`, `newFlat`, `oldFlat`. A package with the same name as a built-in takes its place for this daemon. When it is removed, pkc-js lists the built-in again on the next reload.
 
 ## Using a page sort in a community
 
@@ -85,7 +85,7 @@ Fields of each entry:
 
 | Field | Meaning |
 | --- | --- |
-| `name` | Key in `PKC.pageSorts`: a built-in or an installed package name |
+| `name` | Key in `pkc.settings.pageSorts`: a built-in or an installed package name |
 | `path` | Alternative to `name`: path to a page sort JS file |
 | `sortName` | Key to publish the pages under, instead of the sort's own `sortName`. Must be unique within the scope, so one sort can be listed twice with different options under two keys. Changing it drops the old key |
 | `options` | Passed to the sort. `maxAge` (`"7d"`, `"2w"`), `pinnedFirst` and the `exclude*` flags are reserved options every sort accepts |

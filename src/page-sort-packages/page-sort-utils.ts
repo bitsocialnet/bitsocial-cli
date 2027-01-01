@@ -5,7 +5,9 @@ import {
     importPackageFactory,
     listInstalledPackages,
     readPackageJson,
-    loadPackagesIntoPKC,
+    loadPackagesForPKCOptions,
+    reloadPackagesIntoPKC,
+    type PKCWithRegistries,
     reloadPackagesInDaemon,
     PACKAGE_RELOAD_TIMEOUT_MS,
     type InstalledPackage,
@@ -13,8 +15,8 @@ import {
     type PackageKind
 } from "../common-utils/package-registry.js";
 
-// Page sort packages: npm packages whose default export is a pkc-js page sort factory, registered into
-// PKC.pageSorts under the package name, so `settings.pages.posts[i].name` can name them (issue #164).
+// Page sort packages: npm packages whose default export is a pkc-js page sort factory, registered on the daemon's
+// PKC (pkc.settings.pageSorts) under the package name, so `settings.pages.posts[i].name` can name them (issue #164).
 // The machinery is shared with challenge packages in common-utils/package-registry.ts.
 
 export const PAGE_SORT_PACKAGE_KIND: PackageKind = {
@@ -34,8 +36,12 @@ export const listInstalledPageSorts = (dataPath?: string): Promise<InstalledPage
 export const reloadPageSortsInDaemon = (pkcRpcUrl: string | URL, timeoutMs = PACKAGE_RELOAD_TIMEOUT_MS): Promise<PackageReloadResult> =>
     reloadPackagesInDaemon(PAGE_SORT_PACKAGE_KIND, pkcRpcUrl, timeoutMs);
 
-export const loadPageSortsIntoPKC = (dataPath?: string): Promise<InstalledPageSort[]> =>
-    loadPackagesIntoPKC(PAGE_SORT_PACKAGE_KIND, dataPath);
+/** The installed page sort packages as the `pageSorts` PKC option takes them, for the PKC the daemon creates. */
+export const loadPageSortsForPKCOptions = (dataPath?: string) => loadPackagesForPKCOptions(PAGE_SORT_PACKAGE_KIND, dataPath);
+
+/** Register what is installed now on a running PKC, and take off what is no longer installed. */
+export const reloadPageSortsIntoPKC = (pkc: PKCWithRegistries, dataPath?: string): Promise<InstalledPageSort[]> =>
+    reloadPackagesIntoPKC(PAGE_SORT_PACKAGE_KIND, pkc, dataPath);
 
 /**
  * Import a page sort package, validate it the way a community would, and return its sortName: the key it publishes

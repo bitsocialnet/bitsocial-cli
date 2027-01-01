@@ -9,9 +9,15 @@ import { PKCLogger } from "../util.js";
 import { isLoopbackHostname, isReachableOnLocalhost, listenOnRpcHostname } from "./listen.js";
 import { randomBytes } from "crypto";
 import express from "express";
-import { loadChallengesIntoPKC, CHALLENGE_PACKAGE_KIND } from "../challenge-packages/challenge-utils.js";
-import { loadPageSortsIntoPKC, PAGE_SORT_PACKAGE_KIND } from "../page-sort-packages/page-sort-utils.js";
-import { formatPackageNameVersion, type InstalledPackage, type PackageKind } from "../common-utils/package-registry.js";
+import { reloadChallengesIntoPKC, CHALLENGE_PACKAGE_KIND } from "../challenge-packages/challenge-utils.js";
+import { reloadPageSortsIntoPKC, PAGE_SORT_PACKAGE_KIND } from "../page-sort-packages/page-sort-utils.js";
+import {
+    builtInNamesOf,
+    formatPackageNameVersion,
+    type InstalledPackage,
+    type PackageKind,
+    type PKCWithRegistries
+} from "../common-utils/package-registry.js";
 import { whyWebuiDirDoesNotMatchPins, type WebuiPin } from "./release-manifest.js";
 import { loggableNameResolvers } from "../common-utils/resolvers.js";
 
@@ -251,17 +257,20 @@ export async function startDaemonServer(
     // daemon picks the change up without a restart
     const registerPackageReloadEndpoints = (
         kind: PackageKind,
-        load: (dataPath?: string) => Promise<InstalledPackage[]>,
+        reload: (pkc: PKCWithRegistries, dataPath?: string) => Promise<InstalledPackage[]>,
         responseKey: string
     ) => {
         const handleReload = async (_req: express.Request, res: express.Response) => {
             try {
-                const loaded = await load(pkcOptions.dataPath);
-                // Re-send `settingschange` to settings subscribers only, so connected clients see the new registry.
-                // Running communities pick the change up on their next cycle (pkc-js#411); nothing is restarted
-                // (issue #171: looping over the server's private _onSettingsChange handlers restarted every community).
-                await rpcServer.notifySettingsChange();
-                res.json({ ok: true, [responseKey]: loaded.map(formatPackageNameVersion) });
+                // On the PKC the server runs now: a setSettings replaces it, and hands the new one what was registered.
+                // pkc-js emits which names changed. Its started communities that name one follow it, and the RPC
+                // server tells its settings subscribers, so nothing is restarted and nobody is notified from here
+                // (pkc-js#775; issue #171: looping over the server's private handlers restarted every community).
+                const pkc = rpcServer.pkc as unknown as PKCWithRegistries;
+                const loaded = await reload(pkc, pkcOptions.dataPath);
+                // builtIn: the names pkc-js serves itself after the reload, for `challenge remove` to say what a
+                // removed name falls back to
+                res.json({ ok: true, [responseKey]: loaded.map(formatPackageNameVersion), builtIn: builtInNamesOf(kind, pkc) });
             } catch (err) {
                 log.error(`Failed to reload ${kind.label} packages`, err);
                 res.status(500).json({ ok: false, error: String(err) });
@@ -288,8 +297,8 @@ export async function startDaemonServer(
         });
     };
 
-    registerPackageReloadEndpoints(CHALLENGE_PACKAGE_KIND, loadChallengesIntoPKC, "challenges");
-    registerPackageReloadEndpoints(PAGE_SORT_PACKAGE_KIND, loadPageSortsIntoPKC, "pageSorts");
+    registerPackageReloadEndpoints(CHALLENGE_PACKAGE_KIND, reloadChallengesIntoPKC, "challenges");
+    registerPackageReloadEndpoints(PAGE_SORT_PACKAGE_KIND, reloadPageSortsIntoPKC, "pageSorts");
 
     // A keyless page connects to RPC without the key, which pkc-js refuses with requireAuthKey, and giving it the key would
     // give it to whoever can open the page. Registered last, so a key that starts with a web UI's name keeps its routes

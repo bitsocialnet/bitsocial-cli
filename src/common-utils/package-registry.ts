@@ -9,16 +9,17 @@ import defaults from "./defaults.js";
 import { printableRpcUrl } from "./rpc-url.js";
 import { ensureNpmAvailable, runNpmInstall, runNpmPack, verifyNativeModuleAbi } from "./npm.js";
 
-// npm packages that plug into one of pkc-js's registries (PKC.challenges, PKC.pageSorts). Every kind installs the
-// same way: `npm pack` + extract + `npm install` into ${dataPath}/<subdir>/<name>, loaded into the registry under
-// the package name when the daemon starts, and reloaded over HTTP when an install/remove happens while it runs.
+// npm packages that plug into one of the registries of a pkc-js PKC instance (pkc.settings.challenges,
+// pkc.settings.pageSorts). Every kind installs the same way: `npm pack` + extract + `npm install` into
+// ${dataPath}/<subdir>/<name>, passed to the daemon's PKC under the package name when it is created, and registered
+// again over HTTP when an install/remove happens while it runs.
 
 export interface PackageKind {
     /** Directory under the data path, and the HTTP reload route segment */
     subdir: string;
     /** pkc-js registry the default exports are registered into */
     registryKey: "challenges" | "pageSorts";
-    /** Query parameter that keys the import URL on the package contents (see loadPackagesIntoPKC) */
+    /** Query parameter that keys the import URL on the package contents (see importPackageFactory) */
     cacheBustParam: string;
     /** Singular noun for messages, e.g. "challenge" */
     label: string;
@@ -357,7 +358,9 @@ export const PACKAGE_RELOAD_TIMEOUT_MS = 30000;
  * "failed" means something answered at the reload URL but did not reload.
  */
 export type PackageReloadResult =
-    | { status: "reloaded"; loaded: string[] }
+    // builtIn: the names pkc-js itself serves after the reload (see builtInNamesOf). Absent from a daemon that does
+    // not report it
+    | { status: "reloaded"; loaded: string[]; builtIn?: string[] }
     | { status: "unreachable" }
     | { status: "failed"; error: string };
 
@@ -382,12 +385,15 @@ export async function reloadPackagesInDaemon(
     } catch {
         return { status: "unreachable" }; // daemon not running or not answering, that's fine
     }
-    // The daemon answers { ok: true, [kind.registryKey]: ["name@version", ...] } (registerPackageReloadEndpoints in
+    // The daemon answers { ok: true, [kind.registryKey]: ["name@version", ...], builtIn: [...] } (registerPackageReloadEndpoints in
     // src/webui/daemon-server.ts) or { ok: false, error } with a 500
     const body: unknown = await res.json().catch(() => undefined);
     const field = (key: string): unknown => (body && typeof body === "object" ? (body as Record<string, unknown>)[key] : undefined);
     const loaded = field(kind.registryKey);
-    if (res.ok && Array.isArray(loaded)) return { status: "reloaded", loaded: loaded.map(String) };
+    if (res.ok && Array.isArray(loaded)) {
+        const builtIn = field("builtIn");
+        return { status: "reloaded", loaded: loaded.map(String), ...(Array.isArray(builtIn) ? { builtIn: builtIn.map(String) } : {}) };
+    }
     const error = field("error");
     return { status: "failed", error: typeof error === "string" ? error : `HTTP ${res.status}` };
 }
@@ -395,7 +401,7 @@ export async function reloadPackagesInDaemon(
 /**
  * Why the daemon does not serve `installed` after `install` asked it to reload, or undefined when it does or no daemon
  * answered. An answer alone does not mean it serves the package: the daemon loads from its own data path, and keeps
- * the previous build of a package whose new build fails to import (loadPackagesIntoPKC).
+ * the previous build of a package whose new build fails to import (reloadPackagesIntoPKC).
  */
 export function installReloadWarning(
     kind: PackageKind,
@@ -434,7 +440,7 @@ export function removeReloadWarning(
     );
 }
 
-// Hash of a package's own source, used as the import cache key (see loadPackagesIntoPKC).
+// Hash of a package's own source, used as the import cache key (see importPackageFactory).
 // Only node_modules is skipped: dependencies are pinned by the install that produced this
 // package dir, and hashing them would make every reload walk the entire dependency tree.
 // Dot-prefixed files and directories are hashed — pkg.main may point into one
@@ -496,69 +502,100 @@ export async function importPackageFactory(kind: PackageKind, packageDir: string
     return imported.default || imported;
 }
 
+/** The four functions of a pkc-js PKC instance that change its challenge and page sort registries (pkc-js#775). */
+export interface PKCWithRegistries {
+    registerChallenges(args: { challenges: Record<string, unknown> }): void;
+    unregisterChallenges(args: { names: string[] }): void;
+    registerPageSorts(args: { pageSorts: Record<string, unknown> }): void;
+    unregisterPageSorts(args: { names: string[] }): void;
+    settings: {
+        challenges: Readonly<Record<string, { source: "built-in" | "registered" }>>;
+        pageSorts: Readonly<Record<string, { source: "built-in" | "registered" }>>;
+    };
+}
+
 /**
- * What each name held in the pkc-js registry before this process first registered a package
- * under it, per registry.  The registry *is* pkc-js's own, so a package named after a built-in
- * ("question") shadows it — unregistering has to hand the built-in back rather than delete the
- * key.  `hadPrevious: false` means the name was ours alone and can be deleted.
+ * The names this process has registered on the daemon's PKC, per registry: what a reload may take off it again.
+ * pkc-js keeps its built-ins itself and lists one again when the package registered in its place is unregistered.
  *
  * A process serves one data path (the daemon passes its own), so this is not keyed by data path.
  */
-const shadowedByRegistry = new Map<PackageKind["registryKey"], Map<string, { hadPrevious: boolean; previous: unknown }>>();
+const registeredNamesByRegistry = new Map<PackageKind["registryKey"], Set<string>>();
+
+const registeredNamesOf = (kind: PackageKind): Set<string> => {
+    let names = registeredNamesByRegistry.get(kind.registryKey);
+    if (!names) {
+        names = new Set();
+        registeredNamesByRegistry.set(kind.registryKey, names);
+    }
+    return names;
+};
 
 /**
- * Whether pkc-js itself ships `name` in the `kind` registry, so removing a package of that name hands the built-in
- * back instead of leaving the name unregistered. Holds in the daemon too, where the package may shadow the built-in.
+ * Import every installed `kind` package. `factories` holds the default export of each one that imported, by package
+ * name, and `loaded` lists those. `installed` lists every package on disk, also one whose import failed.
  */
-export async function isBuiltInPackageName(kind: PackageKind, name: string): Promise<boolean> {
-    const shadowed = shadowedByRegistry.get(kind.registryKey)?.get(name);
-    if (shadowed) return shadowed.hadPrevious;
-    const PKC = await import("@pkcprotocol/pkc-js");
-    return Object.hasOwn((PKC.default as any)[kind.registryKey] ?? {}, name);
-}
-
-export async function loadPackagesIntoPKC(kind: PackageKind, dataPath?: string): Promise<InstalledPackage[]> {
-    const packages = await listInstalledPackages(kind, dataPath);
-
-    const PKC = await import("@pkcprotocol/pkc-js");
-    const registry = (PKC.default as any)[kind.registryKey] as Record<string, unknown>;
-    let shadowed = shadowedByRegistry.get(kind.registryKey);
-    if (!shadowed) {
-        shadowed = new Map();
-        shadowedByRegistry.set(kind.registryKey, shadowed);
-    }
-
-    // Hand back any name whose package is no longer installed, so `remove` takes effect
-    // without a restart.  A package that is still installed but fails to import keeps its
-    // previously loaded factory: it is excluded from the returned list either way, and dropping a
-    // working package because its replacement is broken would take the community's publication
-    // flow down instead of leaving it on known-good code.
-    const installedNames = new Set(packages.map((pkg) => pkg.name));
-    for (const [name, original] of shadowed) {
-        if (installedNames.has(name)) continue;
-        if (original.hadPrevious) registry[name] = original.previous;
-        else delete registry[name];
-        shadowed.delete(name);
-    }
-
-    if (packages.length === 0) return [];
-
+async function importInstalledPackages(
+    kind: PackageKind,
+    dataPath?: string
+): Promise<{ installed: InstalledPackage[]; loaded: InstalledPackage[]; factories: Record<string, unknown> }> {
+    const installed = await listInstalledPackages(kind, dataPath);
     const loaded: InstalledPackage[] = [];
-
-    for (const pkg of packages) {
+    const factories: Record<string, unknown> = {};
+    for (const pkg of installed) {
         try {
-            const factory = await importPackageFactory(kind, pkg.path);
-            // Remember what this name held before we first took it over, so `remove`
-            // can hand it back instead of leaving a dead key (or deleting a pkc-js built-in)
-            if (!shadowed.has(pkg.name)) {
-                shadowed.set(pkg.name, { hadPrevious: pkg.name in registry, previous: registry[pkg.name] });
-            }
-            registry[pkg.name] = factory;
+            factories[pkg.name] = await importPackageFactory(kind, pkg.path);
             loaded.push(pkg);
         } catch (err) {
             console.error(`Failed to load ${kind.label} "${pkg.name}":`, err);
         }
     }
+    return { installed, loaded, factories };
+}
 
+/**
+ * The installed `kind` packages as the PKC option of the same name (`challenges`, `pageSorts`) takes them: what the
+ * daemon passes when it creates its PKC, so every package is registered before a community starts.
+ */
+export async function loadPackagesForPKCOptions(
+    kind: PackageKind,
+    dataPath?: string
+): Promise<{ loaded: InstalledPackage[]; factories: Record<string, unknown> }> {
+    const { loaded, factories } = await importInstalledPackages(kind, dataPath);
+    const registered = registeredNamesOf(kind);
+    for (const pkg of loaded) registered.add(pkg.name);
+    return { loaded, factories };
+}
+
+/**
+ * Bring the registry of a running PKC in line with the packages installed now: register what is installed, take off
+ * what this process registered and is no longer installed. pkc-js tells its started communities and its RPC clients
+ * which names changed, and says nothing for a package whose import is the one it already has.
+ *
+ * A package that is still installed but fails to import keeps its previously loaded factory: it is excluded from the
+ * returned list either way, and dropping a working package because its replacement is broken would take the
+ * community's publication flow down instead of leaving it on known-good code.
+ */
+export async function reloadPackagesIntoPKC(kind: PackageKind, pkc: PKCWithRegistries, dataPath?: string): Promise<InstalledPackage[]> {
+    const { installed, loaded, factories } = await importInstalledPackages(kind, dataPath);
+    const registered = registeredNamesOf(kind);
+    const installedNames = new Set(installed.map((pkg) => pkg.name));
+    const noLongerInstalled = [...registered].filter((name) => !installedNames.has(name));
+
+    if (kind.registryKey === "challenges") {
+        if (loaded.length > 0) pkc.registerChallenges({ challenges: factories });
+        if (noLongerInstalled.length > 0) pkc.unregisterChallenges({ names: noLongerInstalled });
+    } else {
+        if (loaded.length > 0) pkc.registerPageSorts({ pageSorts: factories });
+        if (noLongerInstalled.length > 0) pkc.unregisterPageSorts({ names: noLongerInstalled });
+    }
+    for (const name of noLongerInstalled) registered.delete(name);
+    for (const pkg of loaded) registered.add(pkg.name);
     return loaded;
 }
+
+/** The names of the `kind` registry of a PKC that pkc-js itself serves right now, i.e. that no package has taken over. */
+export const builtInNamesOf = (kind: PackageKind, pkc: PKCWithRegistries): string[] =>
+    Object.entries(pkc.settings[kind.registryKey])
+        .filter(([, entry]) => entry.source === "built-in")
+        .map(([name]) => name);
